@@ -3,6 +3,7 @@
 namespace App\Conversion\MediaOperations;
 
 use App\Contracts\MediaFormatOperation;
+use App\Conversion\Formats\H264Format;
 use App\Models\Conversion;
 use FFMpeg\FFProbe;
 use FFMpeg\FFProbe\DataMapping\Format;
@@ -17,9 +18,11 @@ class MaxSizeOperation implements MediaFormatOperation
 
     private Format $format;
 
-    private $currentAudioBitrate;
+    private ?float $currentAudioBitrate = null;
 
-    private $currentVideoBitrate;
+    private ?float $currentVideoBitrate = null;
+
+    private bool $hasAudioStream = false;
 
     public function __construct(Conversion $conversion)
     {
@@ -45,8 +48,12 @@ class MaxSizeOperation implements MediaFormatOperation
         }
 
         $audioBitrateKbps = 0;
-        if ($this->conversion->audio && $this->currentAudioBitrate) {
-            $audioBitrateKbps = ($this->currentAudioBitrate / 1000) * $this->conversion->audio_quality;
+        if ($this->conversion->audio && $this->hasAudioStream) {
+            // Without a known source bitrate the audio quality setting is not
+            // applied, so the encoder keeps the bitrate the format came with.
+            $audioBitrateKbps = $this->currentAudioBitrate !== null
+                ? ($this->currentAudioBitrate / 1000) * $this->conversion->audio_quality
+                : $format->getAudioKiloBitrate();
         }
 
         $totalBitrateKbps = ($usableSize * 8192) / $duration;
@@ -57,9 +64,14 @@ class MaxSizeOperation implements MediaFormatOperation
             $videoBitrateKbps = 100;
         }
 
-        if (isset($this->currentVideoBitrate) && $this->currentVideoBitrate > 0) {
-            $originalVideoBitrateKbps = $this->currentVideoBitrate / 1000;
+        // The size is an upper limit, not a target: more bits than the source
+        // has only make the file bigger, never better.
+        $originalVideoBitrateKbps = $this->sourceVideoBitrateKbps($format);
+
+        if ($originalVideoBitrateKbps !== null) {
             $videoBitrateKbps = min($videoBitrateKbps, $originalVideoBitrateKbps);
+        } elseif ($format instanceof H264Format) {
+            $videoBitrateKbps = min($videoBitrateKbps, $format->getQualityTier()->getH264MaxBitrate());
         }
 
         // A source with a near-zero bitrate (still image, broken metadata) would
@@ -90,12 +102,49 @@ class MaxSizeOperation implements MediaFormatOperation
         $streams = $probe->streams(Storage::disk($this->conversion->file->disk)->path($this->conversion->file->filename));
         foreach ($streams as $stream) {
             if ($stream->get('codec_type') === 'audio') {
-                $this->currentAudioBitrate = $stream->get('bit_rate');
+                $this->hasAudioStream = true;
+                $this->currentAudioBitrate = $this->positiveBitrate($stream->get('bit_rate'));
             }
             if ($stream->get('codec_type') === 'video') {
-                $this->currentVideoBitrate = $stream->get('bit_rate');
+                $this->currentVideoBitrate = $this->positiveBitrate($stream->get('bit_rate'));
             }
         }
+    }
+
+    private function positiveBitrate(mixed $bitrate): ?float
+    {
+        return is_numeric($bitrate) && $bitrate > 0 ? (float) $bitrate : null;
+    }
+
+    /**
+     * Matroska and WebM store no bitrate per stream, so FFprobe reports none
+     * for them. The container's overall bitrate minus the audio share stands
+     * in for it then.
+     */
+    private function sourceVideoBitrateKbps(DefaultVideo $format): ?float
+    {
+        if ($this->currentVideoBitrate !== null) {
+            return $this->currentVideoBitrate / 1000;
+        }
+
+        $totalBitrate = $this->positiveBitrate($this->format->get('bit_rate'));
+
+        if ($totalBitrate === null) {
+            return null;
+        }
+
+        $totalKbps = $totalBitrate / 1000;
+
+        $audioKbps = 0;
+        if ($this->hasAudioStream) {
+            $audioKbps = $this->currentAudioBitrate !== null
+                ? $this->currentAudioBitrate / 1000
+                : $format->getAudioKiloBitrate();
+        }
+
+        $videoKbps = $totalKbps - $audioKbps;
+
+        return $videoKbps > 0 ? $videoKbps : $totalKbps;
     }
 
     private function actualDuration()
