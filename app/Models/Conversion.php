@@ -25,12 +25,17 @@ use App\Enums\SpeedMode;
 use App\Enums\SubtitleMode;
 use App\Enums\SubtitleStatus;
 use App\Observers\ConversionObserver;
+use App\ValueObjects\ConversionFailure;
 use Database\Factories\ConversionFactory;
 use Illuminate\Database\Eloquent\Attributes\ObservedBy;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
+use Throwable;
 
 #[ObservedBy(ConversionObserver::class)]
 class Conversion extends Model
@@ -40,7 +45,17 @@ class Conversion extends Model
 
     use HasUuids;
 
+    public const ERROR_MESSAGE_MAX_LENGTH = 255;
+
     protected $guarded = [];
+
+    /**
+     * Technical output (paths, commands) stays on the server: toArray() goes
+     * to the browser and the broadcast channel.
+     */
+    protected $hidden = [
+        'error_details',
+    ];
 
     protected $casts = [
         'audio' => 'boolean',
@@ -69,6 +84,32 @@ class Conversion extends Model
         $array['public'] = $this->getPublicAttribute();
 
         return $array;
+    }
+
+    /**
+     * Marks the conversion as failed and logs the failure in one shape, so
+     * every failed conversion can be traced from the log or the statistics.
+     */
+    public function markFailed(ConversionFailure $failure, string $stage, ?Throwable $exception = null): void
+    {
+        $details = $failure->details !== null
+            ? Str::limit($failure->details, ConversionFailure::DETAILS_MAX_LENGTH)
+            : null;
+
+        $this->update([
+            'status' => ConversionStatus::FAILED,
+            'error_message' => $failure->message,
+            'error_details' => $details,
+        ]);
+
+        Log::log($failure->expected ? 'warning' : 'error', 'Conversion failed', array_filter([
+            'conversion_id' => $this->id,
+            'stage' => $stage,
+            'source' => $this->url !== null ? (parse_url($this->url, PHP_URL_HOST) ?: $this->url) : 'upload',
+            'message' => $failure->message,
+            'details' => $details,
+            'exception' => $exception,
+        ], static fn (mixed $value): bool => $value !== null));
     }
 
     public function file(): BelongsTo
@@ -285,6 +326,7 @@ class Conversion extends Model
             'conversion_started_at' => $this->created_at,
             'conversion_ended_at' => $conversionEnd,
             'error_message' => $this->error_message,
+            'error_details' => $this->error_details,
         ];
 
         $stat = Statistic::where('conversion_id', $this->id)->first();
@@ -312,5 +354,21 @@ class Conversion extends Model
     public function getPublicAttribute(): bool
     {
         return (bool) $this->file?->isPublic();
+    }
+
+    /**
+     * Error texts from yt-dlp, FFmpeg or exceptions can be far longer than the
+     * column. The cut includes the ellipsis, so the value always fits.
+     *
+     * @return Attribute<?string, ?string>
+     */
+    protected function errorMessage(): Attribute
+    {
+        return Attribute::make(
+            get: static fn (?string $value): ?string => $value,
+            set: static fn (?string $value): ?string => $value === null
+                ? null
+                : mb_strimwidth($value, 0, self::ERROR_MESSAGE_MAX_LENGTH, '…', 'UTF-8'),
+        );
     }
 }

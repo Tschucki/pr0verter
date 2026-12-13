@@ -17,7 +17,8 @@ class AppServiceProvider extends ServiceProvider
         $this->app->singleton('pr0verter-yt-dlp', function () {
             return (new Pr0verterYoutubeDl)
                 ->setBinPath(config('converter.binaries.yt-dlp'))
-                ->setTimeout(config('converter.download.timeout'));
+                ->setTimeout(config('converter.download.timeout'))
+                ->setConfigLocation(config('converter.download.yt_dlp_config'));
         });
     }
 
