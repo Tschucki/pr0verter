@@ -58,6 +58,8 @@ class Pr0verterYoutubeDl
 
     private ?float $timeout = null;
 
+    private ?string $configLocation = null;
+
     public function __construct(?ProcessBuilderInterface $processBuilder = null, ?MetadataReaderInterface $metadataReader = null, ?Filesystem $filesystem = null)
     {
         $this->processBuilder = $processBuilder ?? new DefaultProcessBuilder;
@@ -73,6 +75,17 @@ class Pr0verterYoutubeDl
     public function setTimeout(?float $timeout): self
     {
         $this->timeout = $timeout;
+
+        return $this;
+    }
+
+    /**
+     * A yt-dlp config file that is read in spite of --ignore-config. Ignored
+     * when the file does not exist.
+     */
+    public function setConfigLocation(?string $configLocation): self
+    {
+        $this->configLocation = $configLocation;
 
         return $this;
     }
@@ -157,9 +170,13 @@ class Pr0verterYoutubeDl
         $arguments = [
             '--ignore-errors',
             '--write-info-json',
+            // Files are named after the conversion, so a playlist's metadata
+            // (X posts, carousels) would take the video's file name.
+            '--no-write-playlist-metafiles',
             '--write-thumbnail',
             '--convert-thumbnails',
             'jpg',
+            ...$this->configLocationArgs(),
             ...$this->extraArgs,
             ...ArgvBuilder::build($options),
         ];
@@ -394,5 +411,17 @@ class Pr0verterYoutubeDl
         }
 
         return $list;
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    private function configLocationArgs(): array
+    {
+        if ($this->configLocation === null || ! is_file($this->configLocation)) {
+            return [];
+        }
+
+        return ['--config-locations', $this->configLocation];
     }
 }

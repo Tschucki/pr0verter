@@ -9,6 +9,7 @@ use App\Events\ConversionProgressEvent;
 use App\Models\Conversion;
 use App\Services\ThumbnailService;
 use App\Services\VideoAnalysisService;
+use App\ValueObjects\ConversionFailure;
 use App\ValueObjects\VideoMetadata;
 use FFMpeg\Exception\RuntimeException as FFMpegRuntimeException;
 use FFMpeg\FFProbe;
@@ -18,6 +19,7 @@ use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Queue\MaxAttemptsExceededException;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use ProtoneMedia\LaravelFFMpeg\Support\FFMpeg;
@@ -69,15 +71,10 @@ class ConversionJob implements ShouldBeUnique, ShouldQueue
             $metadata = app(VideoAnalysisService::class)->analyze($filePath);
         } catch (FFMpegRuntimeException $e) {
             // Broken or truncated upload: FFprobe cannot read its header.
-            Log::warning('Video analysis failed, file is not readable', [
-                'conversionId' => $conversion->id,
-                'exception' => $e->getMessage(),
-            ]);
-
-            $conversion->update([
-                'status' => ConversionStatus::FAILED,
-                'error_message' => 'Die Datei ist beschädigt oder kein gültiges Video.',
-            ]);
+            $conversion->markFailed(
+                ConversionFailure::fromException($e, 'Die Datei ist beschädigt oder kein gültiges Video.', expected: true),
+                'analysis',
+            );
 
             return;
         }
@@ -142,13 +139,16 @@ class ConversionJob implements ShouldBeUnique, ShouldQueue
      */
     public function failed(?Throwable $exception): void
     {
+        // The worker reports the exception itself, so it is only recorded here.
         Conversion::whereKey($this->conversionId)
             ->whereNotIn('status', [ConversionStatus::FINISHED, ConversionStatus::FAILED, ConversionStatus::CANCELED])
             ->first()
-            ?->update([
-                'status' => ConversionStatus::FAILED,
-                'error_message' => 'Beim Konvertieren ist ein Fehler aufgetreten.',
-            ]);
+            ?->markFailed(new ConversionFailure(
+                $exception instanceof MaxAttemptsExceededException
+                    ? 'Die Konvertierung hat zu lange gedauert oder wurde unterbrochen.'
+                    : ConversionFailure::GENERIC_ENCODING_MESSAGE,
+                $exception !== null ? ConversionFailure::describe($exception) : null,
+            ), 'worker');
     }
 
     /**
@@ -241,22 +241,24 @@ class ConversionJob implements ShouldBeUnique, ShouldQueue
         DefaultAudio $format,
         string $newFileName,
     ): void {
-        $mediaOperations = $conversion->getMediaOperations();
-
-        $media = FFMpeg::fromDisk($conversion->file->disk)
-            ->open($conversion->file->filename);
-
-        foreach ($mediaOperations as $operation) {
-            $media = $operation->applyToMedia($media);
-        }
-
-        $conversion->update([
-            'status' => 'processing',
-        ]);
-
-        $originalFileSize = Storage::disk($conversion->file->disk)->size($conversion->file->filename);
-
+        // Building the operations probes the file again, so it fails like the
+        // encoding does instead of escaping to the worker and being retried.
         try {
+            $mediaOperations = $conversion->getMediaOperations();
+
+            $media = FFMpeg::fromDisk($conversion->file->disk)
+                ->open($conversion->file->filename);
+
+            foreach ($mediaOperations as $operation) {
+                $media = $operation->applyToMedia($media);
+            }
+
+            $conversion->update([
+                'status' => 'processing',
+            ]);
+
+            $originalFileSize = Storage::disk($conversion->file->disk)->size($conversion->file->filename);
+
             Log::info('Starting encoding with Two-Pass', [
                 'maxSize' => $conversion->max_size,
                 'conversionId' => $conversion->id,
@@ -338,21 +340,24 @@ class ConversionJob implements ShouldBeUnique, ShouldQueue
             ]);
 
         } catch (Throwable $e) {
-            Log::error('Error while encoding', [
-                'conversionId' => $conversion->id,
-                'exception' => $e,
-            ]);
-
             if (! $this->shouldContinue()) {
+                Log::info('Conversion canceled while encoding', ['conversion_id' => $conversion->id]);
+
                 $conversion->update([
                     'status' => ConversionStatus::CANCELED,
                     'error_message' => null,
                 ]);
-            } else {
-                $conversion->update([
-                    'status' => ConversionStatus::FAILED,
-                    'error_message' => 'Beim Konvertieren ist ein Fehler aufgetreten.',
-                ]);
+
+                return;
+            }
+
+            $failure = ConversionFailure::fromEncodingException($e);
+            $conversion->markFailed($failure, 'encoding', $e);
+
+            // Caught here, so the worker does not report it: without this the
+            // cause never reaches Nightwatch. A broken source is no app error.
+            if (! $failure->expected) {
+                report($e);
             }
         }
     }

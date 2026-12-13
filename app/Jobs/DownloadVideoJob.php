@@ -11,6 +11,7 @@ use App\Models\Conversion;
 use App\Models\File;
 use App\Services\Pr0verterYoutubeDl;
 use App\Services\ThumbnailService;
+use App\ValueObjects\ConversionFailure;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -18,7 +19,9 @@ use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Symfony\Component\Process\Exception\ProcessTimedOutException;
 use Throwable;
+use YoutubeDl\Entity\Video;
 use YoutubeDl\Options;
 
 class DownloadVideoJob implements ShouldBeUnique, ShouldQueue
@@ -34,6 +37,14 @@ class DownloadVideoJob implements ShouldBeUnique, ShouldQueue
     private const POST_DOWNLOAD_BUFFER_SECONDS = 120;
 
     private const PROGRESS_INTERVAL_SECONDS = 1.0;
+
+    private const SUBTITLE_ARGS = [
+        '--write-sub',
+        '--write-auto-sub',
+        '--sub-langs', 'de,en',
+        '--convert-subs', 'srt',
+        '--sub-format', 'best',
+    ];
 
     public int $timeout;
 
@@ -103,19 +114,16 @@ class DownloadVideoJob implements ShouldBeUnique, ShouldQueue
                 && $conversion->raw_download !== true;
 
             if ($wantsSubs) {
-                $youtubeDl->withExtraArgs([
-                    '--write-sub',
-                    '--write-auto-sub',
-                    '--sub-langs', 'de,en',
-                    '--convert-subs', 'srt',
-                    '--sub-format', 'best',
-                ]);
+                $youtubeDl->withExtraArgs(self::SUBTITLE_ARGS);
             }
 
             // only supporting one video for now
             $options = Options::create()
                 ->downloadPath(Storage::disk('conversions')->path('/'))
                 ->restrictFileNames(true)
+                // Named after the conversion: titles (Facebook captions) can
+                // exceed the file system's name limit ("[Errno 36]").
+                ->output($conversion->id . '.%(ext)s')
                 ->continue(true)
                 ->noPlaylist()
                 ->ffmpegLocation(config('laravel-ffmpeg.binaries'))
@@ -138,20 +146,37 @@ class DownloadVideoJob implements ShouldBeUnique, ShouldQueue
                 );
             }
 
+            $startedAt = microtime(true);
             $video = $youtubeDl->download($options)->getVideos()[0] ?? null;
 
-            if ($video === null || $video->getError() !== null) {
-                $errorMessage = $video?->getError() ?? 'yt-dlp lieferte kein Video zurück.';
+            if ($this->shouldRetryWithoutCookies($video, $options, microtime(true) - $startedAt)) {
+                // Rotated or flagged account cookies make YouTube hand out
+                // fewer formats than an anonymous request gets.
+                if ($wantsSubs) {
+                    $youtubeDl->withExtraArgs(self::SUBTITLE_ARGS);
+                }
 
-                $conversion->update([
-                    'status' => ConversionStatus::FAILED,
-                    'error_message' => Str::limit($errorMessage, 255),
-                ]);
+                $retry = $youtubeDl->download($options->cookies(null))->getVideos()[0] ?? null;
+                $retrySucceeded = $retry !== null && $retry->getError() === null;
 
-                Log::error('Failed to download video', [
+                Log::info('Retried download without cookies', [
                     'conversion_id' => $conversion->id,
-                    'error' => $errorMessage,
+                    'succeeded' => $retrySucceeded,
+                    'error' => $retry?->getError(),
                 ]);
+
+                if ($retrySucceeded) {
+                    $video = $retry;
+                }
+            }
+
+            if ($video === null || $video->getError() !== null) {
+                $conversion->markFailed(
+                    $video === null
+                        ? new ConversionFailure('Unter dieser URL wurde kein Video gefunden.', 'yt-dlp returned no video', expected: true)
+                        : ConversionFailure::fromDownloadError($video->getError()),
+                    'download',
+                );
 
                 return;
             }
@@ -186,14 +211,10 @@ class DownloadVideoJob implements ShouldBeUnique, ShouldQueue
             $moved = \Illuminate\Support\Facades\File::move($videoFullPath, Storage::disk('conversions')->path($fileName));
 
             if (! $exists || ! $moved) {
-                $conversion->update([
-                    'status' => ConversionStatus::FAILED,
-                    'error_message' => 'Die Datei konnte nicht verschoben werden.',
-                ]);
-
-                Log::error('Failed to download video', [
-                    'conversion_id' => $conversion->id,
-                ]);
+                $conversion->markFailed(new ConversionFailure(
+                    'Die heruntergeladene Datei konnte nicht übernommen werden.',
+                    'Moving ' . $videoFullPath . ' failed (exists: ' . var_export($exists, true) . ', moved: ' . var_export($moved, true) . ')',
+                ), 'download');
 
                 return;
             }
@@ -227,15 +248,22 @@ class DownloadVideoJob implements ShouldBeUnique, ShouldQueue
                 return;
             }
 
-            $conversion->update([
-                'status' => ConversionStatus::FAILED,
-                'error_message' => Str::limit($th->getMessage(), 250),
-            ]);
+            $timedOut = $th instanceof ProcessTimedOutException;
 
-            Log::error('Failed to download video', [
-                'conversion_id' => $conversion->id,
-                'error' => $th->getMessage(),
-            ]);
+            // The raw exception text can hold commands and server paths, so
+            // the user only gets a readable message; the rest goes to details.
+            $conversion->markFailed(ConversionFailure::fromException(
+                $th,
+                $timedOut
+                    ? 'Der Download hat länger als ' . $this->downloadTimeoutLabel() . ' gedauert und wurde abgebrochen.'
+                    : ConversionFailure::GENERIC_DOWNLOAD_MESSAGE,
+                expected: $timedOut,
+            ), 'download', $th);
+
+            // Errors yt-dlp prints are handled above; this is unexpected.
+            if (! $timedOut) {
+                report($th);
+            }
         }
     }
 
@@ -245,13 +273,35 @@ class DownloadVideoJob implements ShouldBeUnique, ShouldQueue
      */
     public function failed(?Throwable $exception): void
     {
+        // The worker reports the exception itself, so it is only recorded here.
         Conversion::whereKey($this->conversionId)
             ->whereIn('status', [ConversionStatus::PENDING, ConversionStatus::DOWNLOADING])
             ->first()
-            ?->update([
-                'status' => ConversionStatus::FAILED,
-                'error_message' => 'Der Download hat zu lange gedauert oder wurde unterbrochen.',
-            ]);
+            ?->markFailed(new ConversionFailure(
+                'Der Download hat zu lange gedauert oder wurde unterbrochen.',
+                $exception !== null ? ConversionFailure::describe($exception) : null,
+            ), 'worker');
+    }
+
+    private function shouldRetryWithoutCookies(?Video $video, Options $options, float $elapsedSeconds): bool
+    {
+        $error = $video?->getError();
+
+        // The format check fails within seconds. A slow first attempt would
+        // leave the retry too little of the job's timeout.
+        return $error !== null
+            && $elapsedSeconds < self::POST_DOWNLOAD_BUFFER_SECONDS / 2
+            && ($options->toArray()['cookies'] ?? null) !== null
+            && str_contains($error, 'Requested format is not available');
+    }
+
+    private function downloadTimeoutLabel(): string
+    {
+        $seconds = (int) config('converter.download.timeout');
+
+        return $seconds % 60 === 0
+            ? ($seconds / 60) . ' Minuten'
+            : $seconds . ' Sekunden';
     }
 
     private function isCanceledOrDeleted(): bool
