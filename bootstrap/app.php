@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Console\Commands\MonthlyReportCommand;
 use App\Console\Commands\WeeklyReportCommand;
 use App\Http\Middleware\HandleInertiaRequests;
+use App\Http\Middleware\SecurityHeaders;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -18,10 +19,7 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware) {
         $middleware->web(append: [
             HandleInertiaRequests::class,
-        ]);
-        $middleware->validateCsrfTokens(except: [
-            'logout',
-            'livewire/update',
+            SecurityHeaders::class,
         ]);
     })
     ->withSchedule(function (Schedule $schedule) {

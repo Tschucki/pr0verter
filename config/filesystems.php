@@ -35,7 +35,8 @@ return [
         'local' => [
             'driver' => 'local',
             'root' => storage_path('app/private'),
-            'serve' => true,
+            // No temporary URLs are used; serving would add a public route to private files.
+            'serve' => false,
             'throw' => false,
         ],
 

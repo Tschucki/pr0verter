@@ -35,6 +35,21 @@ class AppServiceProvider extends ServiceProvider
             return $user->isAdmin();
         });
 
+        // Every conversion takes a worker for minutes and up to 2 GB of disk.
+        RateLimiter::for('converter-start', function (Request $request) {
+            return [
+                Limit::perMinute(10)->by('minute|' . $request->ip()),
+                Limit::perHour(60)->by('hour|' . $request->ip()),
+            ];
+        });
+
+        RateLimiter::for('login', function (Request $request) {
+            return [
+                Limit::perMinute(5)->by(mb_strtolower((string) $request->input('email')) . '|' . $request->ip()),
+                Limit::perMinute(20)->by('ip|' . $request->ip()),
+            ];
+        });
+
         RateLimiter::for('weekly-report-render', function (Request $request) {
             return Limit::perMinute(5)->by((string) $request->user()?->id);
         });

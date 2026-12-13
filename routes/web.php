@@ -28,7 +28,7 @@ Route::post('/conversions', [ListConverterController::class, 'myConversions'])
     ->name('conversions.my');
 Route::post('/converter/start', StartConverterController::class)
     ->name('converter.start')
-    ->middleware(['throttle']);
+    ->middleware(['throttle:converter-start']);
 
 Route::get('conversions/download/{conversion}', [ConversionController::class, 'download'])
     ->name('conversions.download');
@@ -45,7 +45,9 @@ Route::patch('conversions/cancel/{conversion}', [ConversionController::class, 'c
 Route::get('/login', [AuthController::class, 'index'])
     ->name('login');
 
-Route::post('/auth/login', [AuthController::class, 'login'])->name('auth.login');
+Route::post('/auth/login', [AuthController::class, 'login'])
+    ->middleware('throttle:login')
+    ->name('auth.login');
 
 Route::post('/logout', [AuthController::class, 'logout'])
     ->name('auth.logout');
