@@ -1,10 +1,11 @@
 <?php
 
 declare(strict_types=1);
+use App\Conversion\MediaOperations\RemoveExifDataFilterOperation;
 
 return [
     'default_operations' => [
-        App\Conversion\MediaOperations\RemoveExifDataFilterOperation::class,
+        RemoveExifDataFilterOperation::class,
     ],
     'default_format_operations' => [
 

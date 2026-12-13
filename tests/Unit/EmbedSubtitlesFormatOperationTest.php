@@ -8,8 +8,9 @@ use App\Conversion\MediaOperations\EmbedSubtitlesFormatOperation;
 use App\Enums\QualityTier;
 use App\Models\Conversion;
 use Illuminate\Support\Facades\Storage;
+use Tests\TestCase;
 
-uses(Tests\TestCase::class);
+uses(TestCase::class);
 
 it('returns H264FormatWithSubs preserving the quality tier', function () {
     Storage::fake('conversions');
