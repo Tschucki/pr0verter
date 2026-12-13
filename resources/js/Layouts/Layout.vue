@@ -22,7 +22,7 @@ import {
 import 'vue-sonner/style.css';
 
 const page = usePage();
-const sessionId = page.props.session.id;
+const sessionChannel = page.props.session.channel;
 const version = ref(page.props.github_version || '');
 
 // Eine Liste für Desktop und Mobil, damit Reihenfolge und Ziele gleich bleiben.
@@ -83,7 +83,7 @@ onMounted(() => {
   alerts.value = releaseNotes.filter((alert) => !dismissed.includes(alert.id));
 
   // eslint-disable-next-line no-undef
-  Echo?.channel(`session.${sessionId}`)
+  Echo?.channel(sessionChannel)
     .listen('FileUploadFailed', () => {
       toast.error('Datei konnte nicht hochgeladen werden');
     })
@@ -142,7 +142,7 @@ watch(
 
 onBeforeUnmount(() => {
   // eslint-disable-next-line no-undef
-  Echo?.leaveChannel(`session.${sessionId}`);
+  Echo?.leaveChannel(sessionChannel);
 });
 
 const logout = async () => {

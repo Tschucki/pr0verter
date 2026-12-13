@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace App\Events;
 
+use App\Events\Concerns\BroadcastsToSession;
 use App\Events\Concerns\DispatchesLive;
 use App\Models\Conversion;
-use Illuminate\Broadcasting\Channel;
 use Illuminate\Broadcasting\InteractsWithSockets;
 use Illuminate\Contracts\Broadcasting\ShouldBroadcastNow;
 use Illuminate\Queue\SerializesModels;
@@ -17,6 +17,7 @@ use Illuminate\Queue\SerializesModels;
  */
 class ConversionProgressEvent implements ShouldBroadcastNow
 {
+    use BroadcastsToSession;
     use DispatchesLive;
     use InteractsWithSockets;
     use SerializesModels;
@@ -59,12 +60,6 @@ class ConversionProgressEvent implements ShouldBroadcastNow
         return $this->sessionId !== null;
     }
 
-    public function broadcastOn(): array
-    {
-        return [
-            new Channel('session.' . $this->sessionId),
-        ];
-    }
 
     /**
      * @return array{conversionId: string, percentage: int, remaining: ?int, rate: ?float}

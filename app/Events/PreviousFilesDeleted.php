@@ -2,7 +2,7 @@
 
 namespace App\Events;
 
-use Illuminate\Broadcasting\Channel;
+use App\Events\Concerns\BroadcastsToSession;
 use Illuminate\Broadcasting\InteractsWithSockets;
 use Illuminate\Contracts\Broadcasting\ShouldBroadcast;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -11,6 +11,7 @@ use Illuminate\Queue\SerializesModels;
 
 class PreviousFilesDeleted implements ShouldBroadcast, ShouldQueue
 {
+    use BroadcastsToSession;
     use Dispatchable;
     use InteractsWithSockets;
     use SerializesModels;
@@ -22,10 +23,4 @@ class PreviousFilesDeleted implements ShouldBroadcast, ShouldQueue
         //
     }
 
-    public function broadcastOn(): array
-    {
-        return [
-            new Channel('session.' . $this->sessionId),
-        ];
-    }
 }

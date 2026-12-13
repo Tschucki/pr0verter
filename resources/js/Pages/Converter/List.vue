@@ -55,7 +55,7 @@ const props = defineProps({
 });
 
 const pageProps = usePage().props;
-const sessionId = pageProps.session.id;
+const sessionChannel = pageProps.session.channel;
 
 // Übernimmt den zuletzt gespeicherten Fortschritt vom Server, damit ein
 // laufender Schritt nach dem Neuladen nicht leer ist.
@@ -340,7 +340,7 @@ const getQualityTierVariant = (tier) => {
 
 onMounted(() => {
   // eslint-disable-next-line no-undef
-  Echo?.channel(`session.${sessionId}`)
+  Echo?.channel(sessionChannel)
     .listen('ConversionProgressEvent', onEncodingProgress)
     .listen('DownloadProgress', onDownloadProgress)
     .listen('ConversionUpdated', onConversionUpdated);
@@ -357,7 +357,7 @@ onBeforeUnmount(() => {
   // Das Layout bleibt im Kanal; ohne das hier sammeln sich bei jedem Besuch
   // der Seite weitere Listener an.
   // eslint-disable-next-line no-undef
-  Echo?.channel(`session.${sessionId}`)
+  Echo?.channel(sessionChannel)
     .stopListening('ConversionProgressEvent', onEncodingProgress)
     .stopListening('DownloadProgress', onDownloadProgress)
     .stopListening('ConversionUpdated', onConversionUpdated);

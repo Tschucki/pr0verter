@@ -4,6 +4,7 @@ namespace App\Http\Middleware;
 
 use App\Models\Conversion;
 use App\Services\GitHubVersionService;
+use App\Support\SessionChannel;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Session;
@@ -43,8 +44,9 @@ class HandleInertiaRequests extends Middleware
             'user' => fn () => Auth::check()
                 ? Auth::user()->only('id', 'name', 'email')
                 : null,
+            // Never the session ID itself: page scripts must not be able to read it.
             'session' => [
-                'id' => Session::getId(),
+                'channel' => SessionChannel::name(Session::getId()),
             ],
             'conversions' => fn () => Conversion::where('session_id', Session::getId())->select('id')->get(),
             'github_version' => app(GitHubVersionService::class)->getVersion(),

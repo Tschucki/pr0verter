@@ -2,9 +2,9 @@
 
 namespace App\Events;
 
+use App\Events\Concerns\BroadcastsToSession;
 use App\Events\Concerns\DispatchesLive;
 use App\Models\Conversion;
-use Illuminate\Broadcasting\Channel;
 use Illuminate\Broadcasting\InteractsWithSockets;
 use Illuminate\Contracts\Broadcasting\ShouldBroadcastNow;
 use Illuminate\Queue\SerializesModels;
@@ -15,6 +15,7 @@ use Illuminate\Queue\SerializesModels;
  */
 class ConversionUpdated implements ShouldBroadcastNow
 {
+    use BroadcastsToSession;
     use DispatchesLive;
     use InteractsWithSockets;
     use SerializesModels;
@@ -40,12 +41,5 @@ class ConversionUpdated implements ShouldBroadcastNow
     public function broadcastWhen(): bool
     {
         return $this->sessionId !== null;
-    }
-
-    public function broadcastOn(): array
-    {
-        return [
-            new Channel('session.' . $this->sessionId),
-        ];
     }
 }

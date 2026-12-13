@@ -21,6 +21,14 @@ class File extends Model
 
     protected $guarded = [];
 
+    /**
+     * toArray() goes to the browser and the broadcast channel; the session
+     * ID belongs in the HttpOnly cookie only.
+     */
+    protected $hidden = [
+        'session_id',
+    ];
+
     protected $casts = [
         'public' => 'boolean',
         'created_at' => 'datetime',

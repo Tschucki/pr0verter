@@ -4,14 +4,15 @@ declare(strict_types=1);
 
 namespace App\Events;
 
+use App\Events\Concerns\BroadcastsToSession;
 use App\Events\Concerns\DispatchesLive;
-use Illuminate\Broadcasting\Channel;
 use Illuminate\Broadcasting\InteractsWithSockets;
 use Illuminate\Contracts\Broadcasting\ShouldBroadcastNow;
 use Illuminate\Queue\SerializesModels;
 
 class ConversionFinished implements ShouldBroadcastNow
 {
+    use BroadcastsToSession;
     use DispatchesLive;
     use InteractsWithSockets;
     use SerializesModels;
@@ -28,10 +29,4 @@ class ConversionFinished implements ShouldBroadcastNow
         $this->conversionId = $conversionId;
     }
 
-    public function broadcastOn(): array
-    {
-        return [
-            new Channel('session.' . $this->sessionId),
-        ];
-    }
 }

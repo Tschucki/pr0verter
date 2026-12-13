@@ -2,7 +2,7 @@
 
 namespace App\Events;
 
-use Illuminate\Broadcasting\Channel;
+use App\Events\Concerns\BroadcastsToSession;
 use Illuminate\Broadcasting\InteractsWithSockets;
 use Illuminate\Contracts\Broadcasting\ShouldBroadcast;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -11,6 +11,7 @@ use Illuminate\Queue\SerializesModels;
 
 class FileUploadFailed implements ShouldBroadcast, ShouldQueue
 {
+    use BroadcastsToSession;
     use Dispatchable;
     use InteractsWithSockets;
     use SerializesModels;
@@ -19,10 +20,4 @@ class FileUploadFailed implements ShouldBroadcast, ShouldQueue
 
     public function __construct(public string $sessionId) {}
 
-    public function broadcastOn(): array
-    {
-        return [
-            new Channel('session.' . $this->sessionId),
-        ];
-    }
 }

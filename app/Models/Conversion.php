@@ -51,11 +51,12 @@ class Conversion extends Model
     protected $guarded = [];
 
     /**
-     * Technical output (paths, commands) stays on the server: toArray() goes
-     * to the browser and the broadcast channel.
+     * Technical output (paths, commands) and the session ID stay on the
+     * server: toArray() goes to the browser and the broadcast channel.
      */
     protected $hidden = [
         'error_details',
+        'session_id',
     ];
 
     protected $casts = [
