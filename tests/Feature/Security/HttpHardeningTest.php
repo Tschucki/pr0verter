@@ -49,14 +49,21 @@ it('keeps the session ID out of conversions and their broadcasts', function (): 
 
 it('limits how often a visitor can start conversions', function (): void {
     Queue::fake();
+    $request = ['url' => 'https://www.youtube.com/watch?v=x', 'audio' => true, 'audioQuality' => 1.0];
 
     foreach (range(1, 10) as $_) {
-        $this->post(route('converter.start'), ['audio' => true, 'audioQuality' => 1.0])
-            ->assertRedirect();
+        $this->post(route('converter.start'), $request)->assertRedirect(route('conversions.list'));
     }
 
-    $this->post(route('converter.start'), ['audio' => true, 'audioQuality' => 1.0])
-        ->assertStatus(429);
+    $this->post(route('converter.start'), $request)->assertStatus(429);
+});
+
+it('needs a file or a URL', function (): void {
+    $this->from(route('home'))
+        ->post(route('converter.start'), ['audio' => true, 'audioQuality' => 1.0])
+        ->assertSessionHasErrors(['file', 'url']);
+
+    expect(Conversion::count())->toBe(0);
 });
 
 it('limits login attempts', function (): void {

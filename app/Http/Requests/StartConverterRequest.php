@@ -23,6 +23,7 @@ class StartConverterRequest extends FormRequest
             'file' => [
                 'nullable',
                 'bail',
+                'required_without:url',
                 'file',
                 'max:' . ((int) config('converter.upload.max_size_mb') * 1024),
                 new VideoRule,
@@ -30,6 +31,7 @@ class StartConverterRequest extends FormRequest
             'url' => [
                 'nullable',
                 'bail',
+                'required_without:file',
                 'string',
                 'max:2048',
                 'url:http,https',
