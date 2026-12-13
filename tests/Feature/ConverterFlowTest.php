@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Enums\ConversionStatus;
+use App\Enums\SpeedMode;
 use App\Enums\SubtitleMode;
 use App\Events\FileUploadSuccessful;
 use App\Jobs\ConversionJob;
@@ -83,3 +84,67 @@ it('completes the upload → start → redirect → list → job dispatch flow',
     $list->assertOk()
         ->assertSee('Converter\/List', false);
 });
+
+it('stores the playback speed of a new conversion', function (): void {
+    Storage::fake('conversions');
+    Bus::fake([ConversionJob::class]);
+    Event::fake([FileUploadSuccessful::class]);
+
+    $this->post(route('converter.start'), [
+        'file' => UploadedFile::fake()->create('clip.mp4', 1024, 'video/mp4'),
+        'audio' => true,
+        'audioQuality' => 1.0,
+        'speedMode' => 'manual',
+        'playbackSpeed' => 1.5,
+    ])->assertRedirect(route('conversions.list'));
+
+    expect(Conversion::sole()->refresh())
+        ->speed_mode->toBe(SpeedMode::Manual)
+        ->playback_speed->toBe(1.5);
+});
+
+it('rejects a manual speed outside the allowed range', function (): void {
+    Storage::fake('conversions');
+
+    $this->post(route('converter.start'), [
+        'file' => UploadedFile::fake()->create('clip.mp4', 1024, 'video/mp4'),
+        'audio' => true,
+        'audioQuality' => 1.0,
+        'speedMode' => 'manual',
+        'playbackSpeed' => 10,
+    ])->assertSessionHasErrors('playbackSpeed');
+
+    expect(Conversion::count())->toBe(0);
+});
+
+it('stores a target duration for the fit mode', function (): void {
+    Storage::fake('conversions');
+    Bus::fake([ConversionJob::class]);
+    Event::fake([FileUploadSuccessful::class]);
+
+    $this->post(route('converter.start'), [
+        'file' => UploadedFile::fake()->create('clip.mp4', 1024, 'video/mp4'),
+        'audio' => true,
+        'audioQuality' => 1.0,
+        'speedMode' => 'fit',
+        'targetDuration' => '5:00',
+    ])->assertRedirect(route('conversions.list'));
+
+    expect(Conversion::sole()->refresh())
+        ->speed_mode->toBe(SpeedMode::Fit)
+        ->target_duration->toBe(300);
+});
+
+it('rejects a target duration above the maximum', function (string $input): void {
+    Storage::fake('conversions');
+
+    $this->post(route('converter.start'), [
+        'file' => UploadedFile::fake()->create('clip.mp4', 1024, 'video/mp4'),
+        'audio' => true,
+        'audioQuality' => 1.0,
+        'speedMode' => 'fit',
+        'targetDuration' => $input,
+    ])->assertSessionHasErrors('targetDuration');
+
+    expect(Conversion::count())->toBe(0);
+})->with(['too long' => ['10:01'], 'no time' => ['bald']]);

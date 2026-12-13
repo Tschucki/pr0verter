@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\ConversionStatus;
+use App\Enums\SpeedMode;
 use App\Enums\SubtitleMode;
 use App\Enums\SubtitleStatus;
 use Database\Factories\StatisticFactory;
@@ -25,6 +26,9 @@ class Statistic extends Model
         'audio' => 'boolean',
         'audio_only' => 'boolean',
         'raw_download' => 'boolean',
+        'speed_mode' => SpeedMode::class,
+        'playback_speed' => 'float',
+        'target_duration' => 'integer',
         'interpolation' => 'boolean',
         'auto_crop' => 'boolean',
         'max_size' => 'integer',

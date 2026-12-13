@@ -15,11 +15,13 @@ use App\Conversion\MediaOperations\FramerateLimitFilterOperation;
 use App\Conversion\MediaOperations\InterpolateFilterOperation;
 use App\Conversion\MediaOperations\MaxSizeOperation;
 use App\Conversion\MediaOperations\MultiSegmentTrimOperation;
+use App\Conversion\MediaOperations\PlaybackSpeedFilterOperation;
 use App\Conversion\MediaOperations\RemoveAudioFilterOperation;
 use App\Conversion\MediaOperations\RotationFilterOperation;
 use App\Conversion\MediaOperations\ShortEdgeScalingFilterOperation;
 use App\Conversion\MediaOperations\TrimFilterOperation;
 use App\Enums\ConversionStatus;
+use App\Enums\SpeedMode;
 use App\Enums\SubtitleMode;
 use App\Enums\SubtitleStatus;
 use App\Observers\ConversionObserver;
@@ -51,6 +53,9 @@ class Conversion extends Model
         'segments' => 'array',
         'audio_only' => 'boolean',
         'raw_download' => 'boolean',
+        'speed_mode' => SpeedMode::class,
+        'playback_speed' => 'float',
+        'target_duration' => 'integer',
         'subtitle_mode' => SubtitleMode::class,
         'subtitle_status' => SubtitleStatus::class,
         'metadata' => 'array',
@@ -196,6 +201,9 @@ class Conversion extends Model
             $operations[] = new MultiSegmentTrimOperation($this, $segments);
         }
 
+        // After burned-in subtitles, which are timed by the source timestamps.
+        $operations[] = new PlaybackSpeedFilterOperation($this);
+
         if ($this->interpolation) {
             $operations[] = new InterpolateFilterOperation($this);
         }
@@ -268,6 +276,9 @@ class Conversion extends Model
             'trim_end' => $this->trim_end,
             'segments' => $this->segments,
             'max_size' => $this->max_size,
+            'speed_mode' => $this->speed_mode ?? SpeedMode::None,
+            'playback_speed' => $this->playback_speed,
+            'target_duration' => $this->target_duration,
             'url' => $this->url,
             'subtitle_mode' => $this->subtitle_mode,
             'subtitle_status' => $this->subtitle_status,

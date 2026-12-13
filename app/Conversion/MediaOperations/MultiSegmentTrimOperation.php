@@ -3,6 +3,7 @@
 namespace App\Conversion\MediaOperations;
 
 use App\Contracts\MediaFilterOperation;
+use App\Conversion\PlaybackSpeed;
 use App\Enums\QualityTier;
 use App\Models\Conversion;
 use ProtoneMedia\LaravelFFMpeg\MediaOpener;
@@ -106,16 +107,28 @@ class MultiSegmentTrimOperation implements MediaFilterOperation
 
         // Concatenate
         $filterComplex[] = implode('', $videoLabels) . 'concat=n=' . count($this->segments) . ':v=1:a=0:unsafe=1[concatv]';
-        $filterComplex[] = implode('', $audioLabels) . 'concat=n=' . count($this->segments) . ':v=0:a=1:unsafe=1[outa]';
+
+        // The graph replaces -vf and -af, so the speed change has to live in it.
+        $speed = PlaybackSpeed::resolve($this->conversion);
+
+        if ($speed !== 1.0) {
+            $filterComplex[] = implode('', $audioLabels) . 'concat=n=' . count($this->segments) . ':v=0:a=1:unsafe=1[concata]';
+            $filterComplex[] = '[concata]' . PlaybackSpeed::atempoChain($speed) . '[outa]';
+            $filterComplex[] = '[concatv]setpts=PTS/' . PlaybackSpeed::format($speed) . '[spedv]';
+            $videoOut = 'spedv';
+        } else {
+            $filterComplex[] = implode('', $audioLabels) . 'concat=n=' . count($this->segments) . ':v=0:a=1:unsafe=1[outa]';
+            $videoOut = 'concatv';
+        }
 
         if ($needsWatermark) {
             $watermarkPath = storage_path('app/watermarks/pr0gramm-logo.png');
             $watermarkPath = str_replace(':', '\\:', $watermarkPath);
 
             $filterComplex[] = "movie='{$watermarkPath}'[watermark]";
-            $filterComplex[] = "[concatv][watermark]overlay=main_w-{$watermarkOffsetX}-overlay_w:main_h-{$watermarkOffsetY}-overlay_h[outv]";
+            $filterComplex[] = "[{$videoOut}][watermark]overlay=main_w-{$watermarkOffsetX}-overlay_w:main_h-{$watermarkOffsetY}-overlay_h[outv]";
         } else {
-            $filterComplex[] = '[concatv]copy[outv]';
+            $filterComplex[] = "[{$videoOut}]copy[outv]";
         }
 
         $media->addFilter(['-filter_complex', implode(';', $filterComplex)]);

@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Conversion\Formats\H264Format;
 use App\Conversion\MediaOperations\MaxSizeOperation;
 use App\Enums\QualityTier;
+use App\Enums\SpeedMode;
 use App\Models\Conversion;
 use FFMpeg\FFProbe;
 use FFMpeg\FFProbe\DataMapping\Format;
@@ -17,8 +18,9 @@ uses(Tests\TestCase::class);
 /**
  * @param  array<int, array<string, mixed>>  $streams
  * @param  array<string, mixed>  $format
+ * @param  array<string, mixed>  $attributes
  */
-function maxSizeVideoBitrate(int $maxSize, array $streams, array $format): int
+function maxSizeVideoBitrate(int $maxSize, array $streams, array $format, array $attributes = []): int
 {
     Storage::fake('conversions');
 
@@ -36,6 +38,10 @@ function maxSizeVideoBitrate(int $maxSize, array $streams, array $format): int
     $conversion->trim_start = null;
     $conversion->trim_end = null;
     $conversion->file = (object) ['disk' => 'conversions', 'filename' => 'clip.mkv'];
+
+    foreach ($attributes as $key => $value) {
+        $conversion->{$key} = $value;
+    }
 
     $result = (new MaxSizeOperation($conversion))->applyToFormat(new H264Format(QualityTier::FULL_HD));
 
@@ -83,4 +89,16 @@ it('falls back to the quality tier limit when no bitrate is known at all', funct
     );
 
     expect($bitrate)->toBe(QualityTier::FULL_HD->getH264MaxBitrate());
+});
+
+it('lowers the bitrate for a slowed-down video that runs longer', function (): void {
+    $bitrate = maxSizeVideoBitrate(
+        50,
+        [['codec_type' => 'video'], ['codec_type' => 'audio']],
+        ['duration' => '100.0', 'bit_rate' => '20000000'],
+        ['speed_mode' => SpeedMode::Manual, 'playback_speed' => 0.5],
+    );
+
+    // At half speed the output runs 200 s: 48.5 MB * 8192 / 200 s = 1987 kbit/s, minus 192 kbit/s audio.
+    expect($bitrate)->toBe(1795);
 });
