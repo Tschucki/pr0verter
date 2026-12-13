@@ -7,6 +7,7 @@ use App\Conversion\PlaybackSpeed;
 use App\Enums\ConversionStatus;
 use App\Events\ConversionProgressEvent;
 use App\Models\Conversion;
+use App\Services\MediaGuard;
 use App\Services\ThumbnailService;
 use App\Services\VideoAnalysisService;
 use App\Support\LiveProgress;
@@ -16,6 +17,7 @@ use FFMpeg\Exception\RuntimeException as FFMpegRuntimeException;
 use FFMpeg\FFProbe;
 use FFMpeg\Format\Audio\DefaultAudio;
 use FFMpeg\Format\Audio\Mp3;
+use FFMpeg\Format\Video\DefaultVideo;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -96,6 +98,21 @@ class ConversionJob implements ShouldBeUnique, ShouldQueue
         ]);
 
         $conversion = $conversion->loadMissing('file');
+
+        // Covers uploads (stored under a new name and extension since the
+        // upload check) and downloads, which no upload check has seen. A raw
+        // download is checked too: it goes back to the user unchanged.
+        $sourcePath = Storage::disk($conversion->file->disk)->path($conversion->file->filename);
+
+        if (! app(MediaGuard::class)->isAllowedMedia($sourcePath)) {
+            $conversion->markFailed(new ConversionFailure(
+                'Die Datei ist kein unterstütztes Video- oder Audioformat.',
+                'Source rejected by MediaGuard: ' . $conversion->file->filename,
+                expected: true,
+            ), 'analysis');
+
+            return;
+        }
 
         if ($conversion->raw_download) {
             $this->finishWithoutEncoding($conversion);
@@ -310,6 +327,14 @@ class ConversionJob implements ShouldBeUnique, ShouldQueue
             $recentProgress = [];
             $lastCheckAt = null;
             $lastPercentage = null;
+            // Placed before the source's "-i": FFmpeg reads only local files
+            // with the allowed demuxers, also for anything nested in the source.
+            if ($format instanceof DefaultVideo) {
+                $format->setInitialParameters([
+                    ...($format->getInitialParameters() ?? []),
+                    ...app(MediaGuard::class)->inputOptions(),
+                ]);
+            }
 
             $media->export()
                 ->inFormat($format)

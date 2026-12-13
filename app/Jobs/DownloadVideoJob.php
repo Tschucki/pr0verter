@@ -12,6 +12,7 @@ use App\Models\File;
 use App\Services\Pr0verterYoutubeDl;
 use App\Services\ThumbnailService;
 use App\Support\LiveProgress;
+use App\Services\UrlGuard;
 use App\ValueObjects\ConversionFailure;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -73,6 +74,19 @@ class DownloadVideoJob implements ShouldBeUnique, ShouldQueue
         $conversion = Conversion::find($this->conversionId);
 
         if ($conversion === null || $conversion->status === ConversionStatus::CANCELED) {
+            return;
+        }
+
+        // Checked again here: the address a host resolves to can change
+        // between the request and the download.
+        $urlProblem = app(UrlGuard::class)->check((string) $conversion->url);
+
+        if ($urlProblem !== null) {
+            $conversion->markFailed(
+                new ConversionFailure($urlProblem, 'URL rejected by UrlGuard before download', expected: true),
+                'download',
+            );
+
             return;
         }
 
@@ -185,6 +199,7 @@ class DownloadVideoJob implements ShouldBeUnique, ShouldQueue
                 ->cookies(config('converter.cookies.file'))
                 ->cleanupMetadata(true)
                 ->maxDownloads(1)
+                ->maxFileSize((string) config('converter.download.max_filesize'))
                 ->url($conversion->url);
 
             if ($conversion->raw_download === true) {
