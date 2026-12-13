@@ -2,7 +2,9 @@
 
 namespace App\Http\Requests;
 
+use App\Conversion\ConversionSettings;
 use App\Rules\VideoRule;
+use Closure;
 use Illuminate\Foundation\Http\FormRequest;
 
 class StartConverterRequest extends FormRequest
@@ -22,6 +24,21 @@ class StartConverterRequest extends FormRequest
             'trimStart' => 'nullable|string',
             'trimEnd' => 'nullable|string',
             'maxSize' => 'nullable|numeric|min:10|max:2000',
+            'speedMode' => 'nullable|string|in:none,fit,manual',
+            'targetDuration' => [
+                'bail',
+                'nullable',
+                'string',
+                static function (string $attribute, mixed $value, Closure $fail): void {
+                    $seconds = ConversionSettings::parseTime($value);
+                    $max = (int) config('converter.playback_speed.max_duration');
+
+                    if ($seconds === null || $seconds < 1 || $seconds > $max) {
+                        $fail('Die Zieldauer muss zwischen 1 Sekunde und ' . gmdate($max >= 3600 ? 'G:i:s' : 'i:s', $max) . ' liegen.');
+                    }
+                },
+            ],
+            'playbackSpeed' => 'nullable|required_if:speedMode,manual|numeric|min:' . config('converter.playback_speed.min') . '|max:' . config('converter.playback_speed.max'),
             'segments' => 'nullable|array',
             'segments.*.start' => 'required|numeric|min:0',
             'segments.*.duration' => 'nullable|numeric|min:1',

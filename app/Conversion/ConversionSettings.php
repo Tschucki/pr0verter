@@ -2,6 +2,7 @@
 
 namespace App\Conversion;
 
+use App\Enums\SpeedMode;
 use App\Enums\SubtitleMode;
 use App\Models\Conversion;
 use Illuminate\Support\Str;
@@ -32,6 +33,12 @@ class ConversionSettings
     public bool $rawDownload;
 
     public SubtitleMode $subtitleMode;
+
+    public SpeedMode $speedMode;
+
+    public ?float $playbackSpeed;
+
+    public ?int $targetDuration;
 
     public function __construct(array $settings = [])
     {
@@ -64,76 +71,10 @@ class ConversionSettings
         return new ConversionSettings($settings);
     }
 
-    public function fromArray(array $settings): void
-    {
-        $settings = $this->convertKeysToSnakeCase($settings);
-
-        $this->audio = $settings['audio'] ?? true;
-        $this->audioQuality = $settings['audio_quality'] ?? 1.0;
-        $this->trimStart = $this->convertToSeconds($settings['trim_start'] ?? null);
-        $this->trimEnd = $this->convertToSeconds($settings['trim_end'] ?? null);
-        $this->maxSize = $settings['max_size'] ?? null;
-        $this->autoCrop = $settings['auto_crop'] ?? false;
-        $this->watermark = $settings['watermark'] ?? false;
-        $this->interpolation = $settings['interpolation'] ?? false;
-        $this->segments = $settings['segments'] ?? [];
-        $this->audio_only = $settings['audio_only'] ?? false;
-        $this->rawDownload = $settings['raw_download'] ?? false;
-        $this->subtitleMode = isset($settings['subtitle_mode'])
-            ? SubtitleMode::from($settings['subtitle_mode'])
-            : SubtitleMode::None;
-
-        if ($this->rawDownload === true) {
-            $this->audio = true;
-            $this->audioQuality = 1.0;
-            $this->maxSize = null;
-            $this->autoCrop = false;
-            $this->watermark = false;
-            $this->interpolation = false;
-            $this->trimStart = null;
-            $this->trimEnd = null;
-            $this->segments = [];
-            $this->audio_only = false;
-            $this->subtitleMode = SubtitleMode::None;
-
-            return;
-        }
-
-        if ($this->audio_only === true) {
-            $this->audio = true;
-            $this->autoCrop = false;
-            $this->watermark = false;
-            $this->interpolation = false;
-            $this->trimStart = null;
-            $this->trimEnd = null;
-            $this->subtitleMode = SubtitleMode::None;
-        }
-
-        if (count($this->segments) > 0) {
-            $this->trimEnd = null;
-            $this->trimStart = null;
-        }
-    }
-
-    public function toArray(): array
-    {
-        return [
-            'audio' => $this->audio,
-            'audio_quality' => $this->audioQuality,
-            'trim_start' => $this->trimStart,
-            'trim_end' => $this->trimEnd,
-            'max_size' => $this->maxSize,
-            'auto_crop' => $this->autoCrop,
-            'watermark' => $this->watermark,
-            'interpolation' => $this->interpolation,
-            'segments' => $this->segments,
-            'subtitle_mode' => $this->subtitleMode->value,
-            'audio_only' => $this->audio_only,
-            'raw_download' => $this->rawDownload,
-        ];
-    }
-
-    private function convertToSeconds(?string $time): ?int
+    /**
+     * Seconds from "111", "1:51" or "0:01:51"; null when it is not a time.
+     */
+    public static function parseTime(?string $time): ?int
     {
         if ($time === null || trim($time) === '') {
             return null;
@@ -181,6 +122,96 @@ class ConversionSettings
 
             default => null
         };
+    }
+
+    public function fromArray(array $settings): void
+    {
+        $settings = $this->convertKeysToSnakeCase($settings);
+
+        $this->audio = $settings['audio'] ?? true;
+        $this->audioQuality = $settings['audio_quality'] ?? 1.0;
+        $this->trimStart = self::parseTime($settings['trim_start'] ?? null);
+        $this->trimEnd = self::parseTime($settings['trim_end'] ?? null);
+        $this->maxSize = $settings['max_size'] ?? null;
+        $this->autoCrop = $settings['auto_crop'] ?? false;
+        $this->watermark = $settings['watermark'] ?? false;
+        $this->interpolation = $settings['interpolation'] ?? false;
+        $this->segments = $settings['segments'] ?? [];
+        $this->audio_only = $settings['audio_only'] ?? false;
+        $this->rawDownload = $settings['raw_download'] ?? false;
+        $this->subtitleMode = isset($settings['subtitle_mode'])
+            ? SubtitleMode::from($settings['subtitle_mode'])
+            : SubtitleMode::None;
+        $this->speedMode = SpeedMode::tryFrom((string) ($settings['speed_mode'] ?? '')) ?? SpeedMode::None;
+        $this->playbackSpeed = $this->speedMode === SpeedMode::Manual && isset($settings['playback_speed'])
+            ? (float) $settings['playback_speed']
+            : null;
+
+        $this->targetDuration = $this->speedMode === SpeedMode::Fit
+            ? self::parseTime(isset($settings['target_duration']) ? (string) $settings['target_duration'] : null)
+            : null;
+
+        if ($this->speedMode === SpeedMode::Manual && $this->playbackSpeed === null) {
+            $this->speedMode = SpeedMode::None;
+        }
+
+        if ($this->rawDownload === true) {
+            $this->audio = true;
+            $this->audioQuality = 1.0;
+            $this->maxSize = null;
+            $this->autoCrop = false;
+            $this->watermark = false;
+            $this->interpolation = false;
+            $this->trimStart = null;
+            $this->trimEnd = null;
+            $this->segments = [];
+            $this->audio_only = false;
+            $this->subtitleMode = SubtitleMode::None;
+            $this->speedMode = SpeedMode::None;
+            $this->playbackSpeed = null;
+            $this->targetDuration = null;
+
+            return;
+        }
+
+        if ($this->audio_only === true) {
+            $this->audio = true;
+            $this->autoCrop = false;
+            $this->watermark = false;
+            $this->interpolation = false;
+            $this->trimStart = null;
+            $this->trimEnd = null;
+            $this->subtitleMode = SubtitleMode::None;
+            $this->speedMode = SpeedMode::None;
+            $this->playbackSpeed = null;
+            $this->targetDuration = null;
+        }
+
+        if (count($this->segments) > 0) {
+            $this->trimEnd = null;
+            $this->trimStart = null;
+        }
+    }
+
+    public function toArray(): array
+    {
+        return [
+            'audio' => $this->audio,
+            'audio_quality' => $this->audioQuality,
+            'trim_start' => $this->trimStart,
+            'trim_end' => $this->trimEnd,
+            'max_size' => $this->maxSize,
+            'auto_crop' => $this->autoCrop,
+            'watermark' => $this->watermark,
+            'interpolation' => $this->interpolation,
+            'segments' => $this->segments,
+            'subtitle_mode' => $this->subtitleMode->value,
+            'audio_only' => $this->audio_only,
+            'raw_download' => $this->rawDownload,
+            'speed_mode' => $this->speedMode->value,
+            'playback_speed' => $this->playbackSpeed,
+            'target_duration' => $this->targetDuration,
+        ];
     }
 
     private function convertKeysToSnakeCase(array $array): array

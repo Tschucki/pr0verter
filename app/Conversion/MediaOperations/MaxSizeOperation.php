@@ -4,6 +4,7 @@ namespace App\Conversion\MediaOperations;
 
 use App\Contracts\MediaFormatOperation;
 use App\Conversion\Formats\H264Format;
+use App\Conversion\PlaybackSpeed;
 use App\Models\Conversion;
 use FFMpeg\FFProbe;
 use FFMpeg\FFProbe\DataMapping\Format;
@@ -43,7 +44,7 @@ class MaxSizeOperation implements MediaFormatOperation
 
         $duration = $this->actualDuration();
 
-        if ($duration === 0) {
+        if ($duration <= 0) {
             return $format;
         }
 
@@ -147,19 +148,13 @@ class MaxSizeOperation implements MediaFormatOperation
         return $videoKbps > 0 ? $videoKbps : $totalKbps;
     }
 
-    private function actualDuration()
+    /**
+     * Length of the output: the selected part of the source (trim or
+     * segments) at the chosen playback speed. A slowed-down video runs longer
+     * and needs a lower bitrate to stay within the limit.
+     */
+    private function actualDuration(): float
     {
-        $startSeconds = $this->conversion->trim_start;
-        $endSeconds = $this->conversion->trim_end;
-
-        if ($startSeconds === null) {
-            $startSeconds = 0;
-        }
-
-        if ($endSeconds === null) {
-            return $this->format->get('duration') - $startSeconds;
-        }
-
-        return $endSeconds - $startSeconds;
+        return PlaybackSpeed::outputDuration($this->conversion, (float) $this->format->get('duration'));
     }
 }

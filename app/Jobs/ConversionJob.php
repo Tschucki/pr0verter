@@ -3,6 +3,7 @@
 namespace App\Jobs;
 
 use App\Conversion\Formats\H264Format;
+use App\Conversion\PlaybackSpeed;
 use App\Enums\ConversionStatus;
 use App\Events\ConversionProgressEvent;
 use App\Models\Conversion;
@@ -218,7 +219,8 @@ class ConversionJob implements ShouldBeUnique, ShouldQueue
             $conversion->auto_crop === true ||
             $conversion->trim_start !== null ||
             $conversion->trim_end !== null ||
-            ! empty($conversion->segments);
+            ! empty($conversion->segments) ||
+            PlaybackSpeed::resolve($conversion, $metadata->duration) !== 1.0;
 
         if ($hasCustomOperations) {
             return true;

@@ -36,6 +36,29 @@ import { computed, ref } from 'vue';
 import { Input } from '@/components/ui/input/index.js';
 import { toast } from 'vue-sonner';
 
+const props = defineProps({
+  playbackSpeed: {
+    type: Object,
+    default: () => ({ maxDuration: 600, min: 0.5, max: 4 }),
+  },
+});
+
+const maxDurationLabel = computed(() => {
+  const minutes = props.playbackSpeed.maxDuration / 60;
+  return Number.isInteger(minutes)
+    ? `${minutes} Minuten`
+    : `${props.playbackSpeed.maxDuration} Sekunden`;
+});
+
+const formatDuration = (seconds) => {
+  const minutes = Math.floor(seconds / 60);
+  const rest = String(seconds % 60).padStart(2, '0');
+  return `${minutes}:${rest}`;
+};
+
+const formatFactor = (factor) =>
+  factor.toLocaleString('de-DE', { maximumFractionDigits: 2 });
+
 const dropZoneRef = ref();
 
 const onDrop = (inputFile) => {
@@ -73,6 +96,25 @@ const formSchema = toTypedSchema(
     trimEnd: z.string().nullish(),
     segments: z.array(z.any()).optional(), // Zod Form sucks
     maxSize: z.number().min(1).max(2000).default(2000),
+    speedMode: z.enum(['none', 'fit', 'manual']).default('none'),
+    targetDuration: z
+      .string()
+      .regex(
+        /^\s*\d+([:.,]\d{1,2}){0,2}\s*$/,
+        'Angabe in Sekunden oder als M:SS, z. B. 5:00'
+      )
+      .default(formatDuration(props.playbackSpeed.maxDuration)),
+    playbackSpeed: z
+      .number()
+      .min(
+        props.playbackSpeed.min,
+        `Mindestens ${formatFactor(props.playbackSpeed.min)}-fach`
+      )
+      .max(
+        props.playbackSpeed.max,
+        `Höchstens ${formatFactor(props.playbackSpeed.max)}-fach`
+      )
+      .default(1.0),
     autoCrop: z.boolean().default(false),
     watermark: z.boolean().default(false),
     audio_only: z.boolean().default(false),
@@ -96,6 +138,9 @@ const inertiaForm = useInertiaForm({
   trimEnd: null,
   segments: [],
   maxSize: null,
+  speedMode: 'none',
+  playbackSpeed: null,
+  targetDuration: null,
   autoCrop: null,
   watermark: null,
   audio_only: false,
@@ -124,6 +169,9 @@ const onSubmit = form.handleSubmit(async (values) => {
     inertiaForm.audio_only = false;
     inertiaForm.subtitleMode = 'none';
     inertiaForm.segments = [];
+    inertiaForm.speedMode = 'none';
+    inertiaForm.playbackSpeed = null;
+    inertiaForm.targetDuration = null;
   } else {
     inertiaForm.audio = values.audio;
     inertiaForm.audioQuality = values.audioQuality;
@@ -134,6 +182,11 @@ const onSubmit = form.handleSubmit(async (values) => {
     inertiaForm.watermark = values.watermark;
     inertiaForm.audio_only = values.audio_only;
     inertiaForm.subtitleMode = values.subtitleMode;
+    inertiaForm.speedMode = values.audio_only ? 'none' : values.speedMode;
+    inertiaForm.playbackSpeed =
+      inertiaForm.speedMode === 'manual' ? values.playbackSpeed : null;
+    inertiaForm.targetDuration =
+      inertiaForm.speedMode === 'fit' ? values.targetDuration : null;
   }
 
   if (!values.file && !values.url) {
@@ -183,6 +236,12 @@ const onSubmit = form.handleSubmit(async (values) => {
 const resetAudioQuality = () => {
   form.setValues({
     audioQuality: 1.0,
+  });
+};
+
+const resetPlaybackSpeed = () => {
+  form.setValues({
+    playbackSpeed: 1.0,
   });
 };
 
@@ -612,6 +671,135 @@ const removeFile = () => {
                     :disabled="inertiaForm.segments.length > 0"
                     :model-value="value"
                     @update:model-value="handleChange" />
+                </div>
+              </FormControl>
+            </FormItem>
+          </Label>
+        </FormField>
+        <FormField
+          v-if="form.values.audio_only === false"
+          v-slot="{ value, handleChange }"
+          name="speedMode">
+          <Label for="speedMode">
+            <FormItem
+              class="flex w-full flex-col items-start justify-between gap-4 rounded-lg border p-4 lg:flex-row lg:items-center">
+              <div class="space-y-0.5">
+                <FormLabel class="text-base">
+                  Wiedergabegeschwindigkeit
+                </FormLabel>
+                <FormDescription>
+                  „An Zieldauer anpassen“ beschleunigt längere Videos so, dass
+                  sie genau hineinpassen. Gezählt wird nur der Teil zwischen
+                  Start- und Endzeitpunkt bzw. die Segmente.<br />
+                  Kürzere Videos bleiben unverändert, höchstens
+                  {{ formatFactor(playbackSpeed.max) }}-fach.
+                </FormDescription>
+                <FormMessage />
+              </div>
+              <FormControl>
+                <div
+                  class="flex w-full flex-row items-center gap-x-4 lg:w-auto">
+                  <Select
+                    :model-value="value"
+                    @update:model-value="handleChange">
+                    <SelectTrigger id="speedMode" class="w-full lg:w-52">
+                      <SelectValue placeholder="Normal" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="none">Normal</SelectItem>
+                      <SelectItem value="fit">An Zieldauer anpassen</SelectItem>
+                      <SelectItem value="manual">Manuell</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              </FormControl>
+            </FormItem>
+          </Label>
+        </FormField>
+        <FormField
+          v-if="
+            form.values.audio_only === false && form.values.speedMode === 'fit'
+          "
+          v-slot="{ value, handleChange }"
+          name="targetDuration">
+          <Label for="targetDuration">
+            <FormItem
+              class="flex w-full flex-col items-start justify-between gap-4 rounded-lg border p-4 lg:flex-row lg:items-center">
+              <div class="space-y-0.5">
+                <FormLabel class="text-base">Zieldauer</FormLabel>
+                <FormDescription>
+                  So lang soll das Video höchstens werden, maximal
+                  {{ maxDurationLabel }}.<br />
+                  Angabe in Sekunden oder Doppelpunktschreibweise (M:SS).<br />
+                  Bsp.: 300 ≙ 5:00
+                </FormDescription>
+                <FormMessage />
+              </div>
+              <FormControl>
+                <div
+                  class="flex w-full flex-row items-center gap-x-4 lg:w-auto">
+                  <Input
+                    id="targetDuration"
+                    class="w-full"
+                    :model-value="value"
+                    @update:model-value="handleChange" />
+                </div>
+              </FormControl>
+            </FormItem>
+          </Label>
+        </FormField>
+        <FormField
+          v-if="
+            form.values.audio_only === false &&
+            form.values.speedMode === 'manual'
+          "
+          v-slot="{ value, handleChange }"
+          name="playbackSpeed">
+          <Label for="playbackSpeed">
+            <FormItem
+              class="flex w-full flex-col items-start justify-between gap-4 rounded-lg border p-4 lg:flex-row lg:items-center">
+              <div class="space-y-0.5">
+                <FormLabel class="text-base">Geschwindigkeitsfaktor</FormLabel>
+                <FormDescription>
+                  1 ist normal, 2 doppelt so schnell, 0,5 halb so schnell.<br />
+                  Erlaubt: {{ formatFactor(playbackSpeed.min) }} bis
+                  {{ formatFactor(playbackSpeed.max) }}. Der Ton wird ohne
+                  Mickymaus-Effekt angepasst.
+                </FormDescription>
+                <FormMessage />
+              </div>
+              <FormControl>
+                <div
+                  class="flex w-full flex-row items-center gap-x-4 lg:w-auto">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    class="text-muted-foreground hover:text-foreground"
+                    aria-label="Geschwindigkeit auf normal zurücksetzen"
+                    @click="resetPlaybackSpeed">
+                    <RotateCcw aria-hidden="true" />
+                  </Button>
+                  <NumberField
+                    id="playbackSpeed"
+                    class="w-full lg:w-auto"
+                    :default-value="1.0"
+                    :format-options="{
+                      minimumFractionDigits: 1,
+                      maximumFractionDigits: 2,
+                    }"
+                    :max="playbackSpeed.max"
+                    :min="playbackSpeed.min"
+                    :model-value="value"
+                    :step="0.05"
+                    locale="de-DE"
+                    @update:model-value="handleChange">
+                    <NumberFieldContent>
+                      <NumberFieldDecrement />
+                      <NumberFieldInput />
+                      <NumberFieldIncrement />
+                    </NumberFieldContent>
+                  </NumberField>
                 </div>
               </FormControl>
             </FormItem>
