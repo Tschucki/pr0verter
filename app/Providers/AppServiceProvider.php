@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Services\Pr0verterYoutubeDl;
+use App\Support\ClientNetwork;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Foundation\Auth\User;
 use Illuminate\Http\Request;
@@ -38,15 +39,15 @@ class AppServiceProvider extends ServiceProvider
         // Every conversion takes a worker for minutes and up to 2 GB of disk.
         RateLimiter::for('converter-start', function (Request $request) {
             return [
-                Limit::perMinute(10)->by('minute|' . $request->ip()),
-                Limit::perHour(60)->by('hour|' . $request->ip()),
+                Limit::perMinute(10)->by('minute|' . ClientNetwork::key($request)),
+                Limit::perHour(60)->by('hour|' . ClientNetwork::key($request)),
             ];
         });
 
         RateLimiter::for('login', function (Request $request) {
             return [
-                Limit::perMinute(5)->by(mb_strtolower((string) $request->input('email')) . '|' . $request->ip()),
-                Limit::perMinute(20)->by('ip|' . $request->ip()),
+                Limit::perMinute(5)->by(mb_strtolower((string) $request->input('email')) . '|' . ClientNetwork::key($request)),
+                Limit::perMinute(20)->by('ip|' . ClientNetwork::key($request)),
             ];
         });
 

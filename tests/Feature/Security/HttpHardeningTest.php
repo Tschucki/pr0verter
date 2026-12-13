@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Events\ConversionUpdated;
 use App\Models\Conversion;
 use App\Models\User;
+use App\Support\ClientNetwork;
 use App\Support\SessionChannel;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Session;
@@ -87,4 +88,26 @@ it('caps the number of trim segments', function (): void {
         'audioQuality' => 1.0,
         'segments' => array_fill(0, 21, ['start' => 1, 'duration' => 2]),
     ])->assertSessionHasErrors('segments');
+});
+
+it('counts IPv6 visitors per /64 network', function (): void {
+    expect(ClientNetwork::fromIp('2001:db8:1234:5678:aaaa::1'))->toBe('2001:db8:1234:5678::/64')
+        ->and(ClientNetwork::fromIp('2001:db8:1234:5678:ffff:ffff:ffff:ffff'))->toBe('2001:db8:1234:5678::/64')
+        ->and(ClientNetwork::fromIp('2001:db8:1234:5679::1'))->toBe('2001:db8:1234:5679::/64')
+        ->and(ClientNetwork::fromIp('203.0.113.7'))->toBe('203.0.113.7');
+});
+
+it('limits a visitor who rotates IPv6 addresses within one network', function (): void {
+    Queue::fake();
+    $request = ['url' => 'https://www.youtube.com/watch?v=x', 'audio' => true, 'audioQuality' => 1.0];
+
+    foreach (range(1, 10) as $i) {
+        $this->withServerVariables(['REMOTE_ADDR' => '2001:db8:1:2::' . dechex($i)])
+            ->post(route('converter.start'), $request)
+            ->assertRedirect(route('conversions.list'));
+    }
+
+    $this->withServerVariables(['REMOTE_ADDR' => '2001:db8:1:2::ff'])
+        ->post(route('converter.start'), $request)
+        ->assertStatus(429);
 });
