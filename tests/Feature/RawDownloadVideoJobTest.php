@@ -63,6 +63,7 @@ it('asks yt-dlp for the best available quality and skips subtitles on raw downlo
 
     $this->mock(Pr0verterYoutubeDl::class, function (MockInterface $mock) use ($video, &$requestedFormat): void {
         $mock->shouldReceive('onProgress')->andReturnSelf();
+        $mock->shouldReceive('onStage')->andReturnSelf();
         $mock->shouldNotReceive('withExtraArgs');
         $mock->shouldNotReceive('resolveSubtitlePath');
         $mock->shouldReceive('download')
@@ -107,6 +108,7 @@ it('keeps forcing an mp4 container for regular conversions', function (): void {
 
     $this->mock(Pr0verterYoutubeDl::class, function (MockInterface $mock) use ($video, &$requestedFormat): void {
         $mock->shouldReceive('onProgress')->andReturnSelf();
+        $mock->shouldReceive('onStage')->andReturnSelf();
         $mock->shouldReceive('download')
             ->once()
             ->withArgs(function (Options $options) use (&$requestedFormat): bool {

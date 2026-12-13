@@ -35,6 +35,7 @@ it('persists subtitle_status=embedded when sub-path resolved (soft mode)', funct
 
     $this->mock(Pr0verterYoutubeDl::class, function (MockInterface $mock) use ($video) {
         $mock->shouldReceive('onProgress')->andReturnSelf();
+        $mock->shouldReceive('onStage')->andReturnSelf();
         $mock->shouldReceive('withExtraArgs')->andReturnSelf();
         $mock->shouldReceive('download')->andReturn(new VideoCollection([$video]));
         $mock->shouldReceive('resolveSubtitlePath')->andReturn('/tmp/clip.de.srt');
@@ -66,6 +67,7 @@ it('persists subtitle_status=unavailable when no sub-path found (burn mode)', fu
 
     $this->mock(Pr0verterYoutubeDl::class, function (MockInterface $mock) use ($video) {
         $mock->shouldReceive('onProgress')->andReturnSelf();
+        $mock->shouldReceive('onStage')->andReturnSelf();
         $mock->shouldReceive('withExtraArgs')->andReturnSelf();
         $mock->shouldReceive('download')->andReturn(new VideoCollection([$video]));
         $mock->shouldReceive('resolveSubtitlePath')->andReturn(null);
@@ -97,6 +99,7 @@ it('does not request subs when subtitle_mode is None', function () {
 
     $this->mock(Pr0verterYoutubeDl::class, function (MockInterface $mock) use ($video) {
         $mock->shouldReceive('onProgress')->andReturnSelf();
+        $mock->shouldReceive('onStage')->andReturnSelf();
         $mock->shouldNotReceive('withExtraArgs');
         $mock->shouldNotReceive('resolveSubtitlePath');
         $mock->shouldReceive('download')->andReturn(new VideoCollection([$video]));

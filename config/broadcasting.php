@@ -42,9 +42,13 @@ return [
                 'port' => env('REVERB_PORT', 443),
                 'scheme' => env('REVERB_SCHEME', 'https'),
                 'useTLS' => env('REVERB_SCHEME', 'https') === 'https',
+                // Live events are sent from inside the conversion jobs: a hanging
+                // Reverb must not hold up FFmpeg or yt-dlp for the SDK's 30 s.
+                'timeout' => (int) env('REVERB_TIMEOUT', 2),
             ],
             'client_options' => [
                 // Guzzle client options: https://docs.guzzlephp.org/en/stable/request-options.html
+                'connect_timeout' => (float) env('REVERB_CONNECT_TIMEOUT', 1),
             ],
         ],
 

@@ -32,9 +32,20 @@ import {
   StopCircle,
   X,
 } from 'lucide-vue-next';
-import { onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { Head, Link, usePage } from '@inertiajs/vue3';
 import { toast } from 'vue-sonner';
+import ProgressBar from '@/components/ProgressBar.vue';
+import {
+  DOWNLOAD_STAGES,
+  formatEta,
+  formatPercentage,
+  formatSeconds,
+  isActive,
+  mergeDownloadProgress,
+  mergeEncodingProgress,
+  parsePercentage,
+} from '@/lib/liveProgress.js';
 
 const props = defineProps({
   conversions: {
@@ -45,41 +56,163 @@ const props = defineProps({
 
 const pageProps = usePage().props;
 const sessionId = pageProps.session.id;
-const allConversions = ref(props.conversions);
 
-const updateConversionWithProgress = (progressEvent) => {
-  allConversions.value = allConversions.value.map((conversion) => {
-    if (conversion.id === progressEvent.conversionId) {
-      conversion.progressEvent = progressEvent;
-    }
-    return conversion;
-  });
+// Übernimmt den zuletzt gespeicherten Fortschritt vom Server, damit ein
+// laufender Schritt nach dem Neuladen nicht leer ist.
+const withLiveProgress = (conversion, previous = null) => {
+  const live = conversion.live_progress ?? {};
+  let downloadProgressEvent = previous?.downloadProgressEvent ?? null;
+  let progressEvent = previous?.progressEvent ?? null;
+
+  if (live.download) {
+    downloadProgressEvent = mergeDownloadProgress(
+      downloadProgressEvent,
+      live.download
+    );
+  }
+  if (live.encoding) {
+    progressEvent = mergeEncodingProgress(progressEvent, live.encoding);
+  }
+
+  return { ...previous, ...conversion, downloadProgressEvent, progressEvent };
 };
 
-const updateConversionWithDownloadProgress = (downloadProgressEvent) => {
-  allConversions.value = allConversions.value.map((conversion) => {
-    if (conversion.id === downloadProgressEvent.conversionId) {
-      // Keep the last known speed while yt-dlp briefly reports it as unknown.
-      conversion.downloadProgressEvent = {
-        ...downloadProgressEvent,
-        speedInMegabytes:
-          downloadProgressEvent.speedInMegabytes ??
-          conversion.downloadProgressEvent?.speedInMegabytes ??
-          null,
-      };
-    }
-    return conversion;
-  });
+const allConversions = ref(props.conversions.map((c) => withLiveProgress(c)));
+
+const patchConversion = (id, patch) => {
+  allConversions.value = allConversions.value.map((conversion) =>
+    conversion.id === id ? { ...conversion, ...patch(conversion) } : conversion
+  );
 };
 
-const updateConversion = (conversion) => {
-  allConversions.value = allConversions.value.map((c) => {
-    if (c.id === conversion.id) {
-      c = { ...c, ...conversion };
-    }
-    return c;
-  });
+const onEncodingProgress = (event) => {
+  patchConversion(event.conversionId, (conversion) =>
+    // Verspätete Events nach dem Ende würden den Abschluss überschreiben.
+    isActive(conversion)
+      ? {
+          progressEvent: mergeEncodingProgress(conversion.progressEvent, event),
+        }
+      : {}
+  );
 };
+
+const onDownloadProgress = (event) => {
+  patchConversion(event.conversionId, (conversion) =>
+    isActive(conversion)
+      ? {
+          downloadProgressEvent: mergeDownloadProgress(
+            conversion.downloadProgressEvent,
+            event
+          ),
+        }
+      : {}
+  );
+};
+
+const onConversionUpdated = (event) => {
+  const conversion = event.conversion;
+  if (!conversion?.id) {
+    return;
+  }
+  if (!allConversions.value.some((c) => c.id === conversion.id)) {
+    // Neu gestartet, z. B. in einem anderen Tab derselben Sitzung.
+    allConversions.value = [
+      ...allConversions.value,
+      withLiveProgress(conversion),
+    ];
+    return;
+  }
+  patchConversion(conversion.id, (previous) =>
+    withLiveProgress(conversion, previous)
+  );
+};
+
+// Während der Tab im Hintergrund lag oder die Verbindung weg war, können
+// Events verloren gegangen sein: dann einmal den aktuellen Stand holen.
+const resync = async () => {
+  try {
+    // eslint-disable-next-line no-undef
+    const response = await axios.post(route('conversions.my'));
+    const known = new Map(allConversions.value.map((c) => [c.id, c]));
+    allConversions.value = response.data.map((conversion) =>
+      withLiveProgress(conversion, known.get(conversion.id) ?? null)
+    );
+  } catch {
+    // Beim nächsten Event oder Tabwechsel wird es erneut versucht.
+  }
+};
+
+const onVisibilityChange = () => {
+  if (document.visibilityState === 'visible') {
+    resync();
+  }
+};
+
+let hasConnected = false;
+const onConnected = () => {
+  // Das erste "connected" ist der normale Seitenaufbau, erst danach ist es
+  // ein Wiederverbinden.
+  if (hasConnected) {
+    resync();
+  }
+  hasConnected = true;
+};
+
+const encodingText = (event) => {
+  const parts = [formatPercentage(event.percentage)];
+  if (
+    event.percentage < 100 &&
+    event.remaining !== null &&
+    event.remaining < 2
+  ) {
+    parts.push('gleich fertig');
+  } else if (event.percentage < 100 && event.remaining !== null) {
+    parts.push(`noch ca. ${formatSeconds(event.remaining)}`);
+  }
+  return parts.join(' · ');
+};
+
+const downloadPercentage = (event) =>
+  event?.stage === 'downloading' ? parsePercentage(event.percentage) : null;
+
+const downloadText = (event) => {
+  if (event.stage !== 'downloading') {
+    return DOWNLOAD_STAGES[event.stage] ?? DOWNLOAD_STAGES.downloading;
+  }
+  const parts = [];
+  if (event.part > 1) {
+    parts.push(`Teil ${event.part}`);
+  }
+  const percentage = parsePercentage(event.percentage);
+  if (percentage !== null) {
+    parts.push(formatPercentage(percentage));
+  }
+  parts.push(formatSpeed(event.speedInMegabytes));
+  const eta = formatEta(event.eta);
+  if (eta) {
+    parts.push(`noch ${eta}`);
+  }
+  return parts.join(' · ');
+};
+
+// Fortschritt im Tab-Titel, damit man ihn auch aus einem anderen Tab sieht.
+const pageTitle = computed(() => {
+  const running = allConversions.value.find(
+    (c) =>
+      (c.status === 'processing' && c.progressEvent) ||
+      (c.status === 'downloading' &&
+        downloadPercentage(c.downloadProgressEvent) !== null)
+  );
+  const base = 'Pr0verter - Deine Konvertierungen';
+  if (!running) {
+    return base;
+  }
+  const percentage =
+    running.status === 'processing'
+      ? running.progressEvent.percentage
+      : downloadPercentage(running.downloadProgressEvent);
+  return `${formatPercentage(percentage)} · ${base}`;
+});
 
 const togglePublic = async (conversion) => {
   let togglePromise = () =>
@@ -208,21 +341,35 @@ const getQualityTierVariant = (tier) => {
 onMounted(() => {
   // eslint-disable-next-line no-undef
   Echo?.channel(`session.${sessionId}`)
-    .listen('ConversionProgressEvent', (event) => {
-      updateConversionWithProgress(event);
-    })
-    .listen('DownloadProgress', (event) => {
-      updateConversionWithDownloadProgress(event);
-    })
-    .listen('ConversionUpdated', (event) => {
-      updateConversion(event.conversion);
-    });
+    .listen('ConversionProgressEvent', onEncodingProgress)
+    .listen('DownloadProgress', onDownloadProgress)
+    .listen('ConversionUpdated', onConversionUpdated);
+
+  // eslint-disable-next-line no-undef
+  Echo?.connector?.pusher?.connection.bind('connected', onConnected);
+  hasConnected =
+    // eslint-disable-next-line no-undef
+    Echo?.connector?.pusher?.connection.state === 'connected';
+  document.addEventListener('visibilitychange', onVisibilityChange);
+});
+
+onBeforeUnmount(() => {
+  // Das Layout bleibt im Kanal; ohne das hier sammeln sich bei jedem Besuch
+  // der Seite weitere Listener an.
+  // eslint-disable-next-line no-undef
+  Echo?.channel(`session.${sessionId}`)
+    .stopListening('ConversionProgressEvent', onEncodingProgress)
+    .stopListening('DownloadProgress', onDownloadProgress)
+    .stopListening('ConversionUpdated', onConversionUpdated);
+  // eslint-disable-next-line no-undef
+  Echo?.connector?.pusher?.connection.unbind('connected', onConnected);
+  document.removeEventListener('visibilitychange', onVisibilityChange);
 });
 </script>
 
 <template>
   <Head>
-    <title>Pr0verter - Deine Konvertierungen</title>
+    <title>{{ pageTitle }}</title>
     <meta
       name="description"
       content="Der pr0verter ist ein Converter für das pr0gramm. Hier kannst Videos konvertieren." />
@@ -234,8 +381,8 @@ onMounted(() => {
 
     <div class="grid grid-cols-1">
       <Card
-        v-for="(conversion, idx) in allConversions"
-        :key="idx"
+        v-for="conversion in allConversions"
+        :key="conversion.id"
         :class="cn($attrs.class ?? '')">
         <div class="flex flex-col gap-4 p-6 md:flex-row">
           <div
@@ -343,7 +490,7 @@ onMounted(() => {
                       <Dot v-else />
                     </div>
 
-                    <div class="flex flex-col gap-1">
+                    <div class="flex min-w-0 flex-1 flex-col gap-1">
                       <StepperTitle
                         as="h3"
                         :class="[step.current_step && 'text-primary']"
@@ -357,42 +504,62 @@ onMounted(() => {
                         {{ step.description }}
                         <strong
                           v-if="
-                            step.status === 'processing' &&
-                            conversion.progressEvent
-                          ">
-                          <br />
-                          Fortschritt:
-                          {{ conversion.progressEvent.percentage }}%
-                        </strong>
-                        <strong
-                          v-if="
-                            step.status === 'downloading' &&
-                            conversion.downloadProgressEvent
-                          ">
-                          <br />
-                          Fortschritt:
-                          {{ conversion.downloadProgressEvent.percentage
-                          }}<br />
-                          Geschwindigkeit:
-                          <span class="whitespace-nowrap tabular-nums">{{
-                            formatSpeed(
-                              conversion.downloadProgressEvent.speedInMegabytes
-                            )
-                          }}</span
-                          ><template v-if="conversion.downloadProgressEvent.eta"
-                            ><br />
-                            Verbleibend:
-                            {{ conversion.downloadProgressEvent.eta }}</template
-                          >
-                        </strong>
-                        <strong
-                          v-if="
                             step.status === 'failed' && conversion.error_message
                           ">
                           <br />
                           {{ conversion.error_message }}
                         </strong>
                       </StepperDescription>
+                      <div
+                        v-if="
+                          step.status === 'processing' &&
+                          step.current_step &&
+                          !step.completed
+                        "
+                        class="mt-2 grid w-full max-w-md gap-1.5">
+                        <ProgressBar
+                          :value="conversion.progressEvent?.percentage ?? null"
+                          label="Fortschritt der Konvertierung"
+                          :value-text="
+                            conversion.progressEvent
+                              ? encodingText(conversion.progressEvent)
+                              : 'Wird gestartet'
+                          " />
+                        <p
+                          class="text-muted-foreground text-xs tabular-nums lg:text-sm">
+                          {{
+                            conversion.progressEvent
+                              ? encodingText(conversion.progressEvent)
+                              : 'Wird gestartet …'
+                          }}
+                        </p>
+                      </div>
+                      <div
+                        v-if="
+                          step.status === 'downloading' &&
+                          step.current_step &&
+                          !step.completed
+                        "
+                        class="mt-2 grid w-full max-w-md gap-1.5">
+                        <ProgressBar
+                          :value="
+                            downloadPercentage(conversion.downloadProgressEvent)
+                          "
+                          label="Fortschritt des Downloads"
+                          :value-text="
+                            conversion.downloadProgressEvent
+                              ? downloadText(conversion.downloadProgressEvent)
+                              : 'Wird gestartet'
+                          " />
+                        <p
+                          class="text-muted-foreground text-xs tabular-nums lg:text-sm">
+                          {{
+                            conversion.downloadProgressEvent
+                              ? downloadText(conversion.downloadProgressEvent)
+                              : 'Wird gestartet …'
+                          }}
+                        </p>
+                      </div>
                     </div>
                   </StepperItem>
                 </Stepper>
@@ -409,9 +576,17 @@ onMounted(() => {
                     Datei herunterladen
                   </a>
                 </Button>
-                <Button v-else id="download-button" disabled class="w-full">
+                <Button
+                  v-else-if="isActive(conversion)"
+                  id="download-button"
+                  disabled
+                  class="w-full">
                   <Loader2 class="animate-spin" aria-hidden="true" />
                   Datei wird vorbereitet …
+                </Button>
+                <Button v-else id="download-button" disabled class="w-full">
+                  <Download aria-hidden="true" />
+                  Keine Datei verfügbar
                 </Button>
                 <Button
                   :disabled="!conversion.downloadable"
@@ -427,9 +602,7 @@ onMounted(() => {
                 </Button>
                 <Button
                   id="cancel-conversion-button"
-                  :disabled="
-                    conversion.downloadable || conversion.status === 'canceled'
-                  "
+                  :disabled="!isActive(conversion)"
                   class="w-full"
                   variant="outline"
                   @click="cancelConversion(conversion)">

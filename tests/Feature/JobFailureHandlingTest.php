@@ -69,6 +69,7 @@ it('aborts a running download once the conversion is canceled', function (): voi
     $progress = null;
 
     $this->mock(Pr0verterYoutubeDl::class, function (MockInterface $mock) use (&$progress, $conversion): void {
+        $mock->shouldReceive('onStage')->andReturnSelf();
         $mock->shouldReceive('onProgress')->andReturnUsing(function (Closure $callback) use (&$progress, $mock) {
             $progress = $callback;
 
@@ -98,6 +99,7 @@ it('stops quietly when the conversion is deleted during the download', function 
     $progress = null;
 
     $this->mock(Pr0verterYoutubeDl::class, function (MockInterface $mock) use (&$progress, $conversion): void {
+        $mock->shouldReceive('onStage')->andReturnSelf();
         $mock->shouldReceive('onProgress')->andReturnUsing(function (Closure $callback) use (&$progress, $mock) {
             $progress = $callback;
 

@@ -9,6 +9,7 @@ use App\Events\ConversionProgressEvent;
 use App\Models\Conversion;
 use App\Services\ThumbnailService;
 use App\Services\VideoAnalysisService;
+use App\Support\LiveProgress;
 use App\ValueObjects\ConversionFailure;
 use App\ValueObjects\VideoMetadata;
 use FFMpeg\Exception\RuntimeException as FFMpegRuntimeException;
@@ -31,11 +32,48 @@ class ConversionJob implements ShouldBeUnique, ShouldQueue
     use Dispatchable;
     use Queueable;
 
+    /**
+     * FFmpeg reports progress many times a second; the UI needs about one
+     * update a second, and the cancel check costs a query.
+     */
+    private const PROGRESS_INTERVAL_SECONDS = 1.0;
+
     private string $conversionId;
 
     public function __construct(string $conversionId)
     {
         $this->conversionId = $conversionId;
+    }
+
+    /**
+     * Seconds left from the speed of the last few seconds. FFmpeg's own value
+     * only covers the current pass, and the average since the start is too
+     * low once the slower second pass begins.
+     *
+     * @param  array<int, array{0: float, 1: int}>  $samples  Time and percentage, oldest first; trimmed to the window.
+     */
+    public static function estimateRemainingSeconds(array &$samples, float $now, float $windowSeconds = 15.0): ?int
+    {
+        $samples = array_values(array_filter(
+            $samples,
+            static fn (array $sample): bool => $now - $sample[0] <= $windowSeconds,
+        ));
+
+        if (count($samples) < 2) {
+            return null;
+        }
+
+        [$firstAt, $firstPercentage] = $samples[0];
+        [$lastAt, $lastPercentage] = $samples[count($samples) - 1];
+
+        $span = $lastAt - $firstAt;
+        $gained = $lastPercentage - $firstPercentage;
+
+        if ($span < 2.0 || $gained <= 0 || $lastPercentage >= 100) {
+            return null;
+        }
+
+        return (int) round((100 - $lastPercentage) * $span / $gained);
     }
 
     public function uniqueId(): string
@@ -269,23 +307,38 @@ class ConversionJob implements ShouldBeUnique, ShouldQueue
                 $format = $operation->applyToFormat($format);
             }
 
+            $recentProgress = [];
+            $lastCheckAt = null;
+            $lastPercentage = null;
+
             $media->export()
                 ->inFormat($format)
-                ->onProgress(function ($percentage, $remaining, $rate) use ($conversion) {
-                    if ($percentage % 10 !== 0) {
+                ->onProgress(function ($percentage, $remaining, $rate) use ($conversion, &$recentProgress, &$lastCheckAt, &$lastPercentage) {
+                    $percentage = (int) $percentage;
+                    $now = microtime(true);
+
+                    if ($percentage < 100 && $lastCheckAt !== null && $now - $lastCheckAt < self::PROGRESS_INTERVAL_SECONDS) {
                         return;
                     }
+
+                    $lastCheckAt = $now;
 
                     if (! $this->shouldContinue()) {
                         throw new RuntimeException('Konvertierung wurde abgebrochen');
                     }
 
-                    ConversionProgressEvent::dispatch(
-                        $conversion->id,
-                        $percentage,
-                        $remaining,
-                        $rate
-                    );
+                    if ($percentage === $lastPercentage) {
+                        return;
+                    }
+
+                    $lastPercentage = $percentage;
+
+                    $recentProgress[] = [$now, $percentage];
+                    $estimate = self::estimateRemainingSeconds($recentProgress, $now);
+
+                    $event = new ConversionProgressEvent($conversion->id, $percentage, $estimate, $rate);
+                    LiveProgress::remember($conversion->id, LiveProgress::ENCODING, $event->broadcastWith());
+                    $event->send();
                 })
                 ->toDisk($conversion->file->disk)
                 ->save($newFileName)

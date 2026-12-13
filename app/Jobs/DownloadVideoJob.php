@@ -11,6 +11,7 @@ use App\Models\Conversion;
 use App\Models\File;
 use App\Services\Pr0verterYoutubeDl;
 use App\Services\ThumbnailService;
+use App\Support\LiveProgress;
 use App\ValueObjects\ConversionFailure;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -84,8 +85,42 @@ class DownloadVideoJob implements ShouldBeUnique, ShouldQueue
 
             $lastProgressAt = null;
             $aborted = false;
+            $mediaTargets = [];
 
-            $youtubeDl->onProgress(function (?string $progressTarget, ?string $percentage = null, ?string $size = null, ?string $speed = null, ?string $eta = null, ?string $totalTime = null) use ($conversion, &$lastProgressAt, &$aborted): void {
+            // Every event is a full snapshot, so the UI never has to merge.
+            $snapshot = [
+                'progressTarget' => null,
+                'percentage' => null,
+                'size' => null,
+                'speed' => null,
+                'eta' => null,
+                'totalTime' => null,
+                'part' => null,
+                'stage' => 'reading_page',
+            ];
+
+            $sendSnapshot = static function () use ($conversion, &$snapshot): void {
+                $event = new DownloadProgress($conversion->id, ...$snapshot);
+                LiveProgress::remember($conversion->id, LiveProgress::DOWNLOAD, $event->broadcastWith());
+                $event->send();
+            };
+
+            // Before the first percentage arrives yt-dlp reads the page, which
+            // can take a while; the UI says so instead of showing nothing.
+            $sendSnapshot();
+
+            $youtubeDl->onStage(static function (string $stage) use (&$snapshot, &$aborted, $sendSnapshot): void {
+                // "downloading" comes with the progress lines, and reading the
+                // page again (subtitles, formats) is no step back for the user.
+                if ($aborted || $stage === 'downloading' || $stage === $snapshot['stage'] || $stage === 'reading_page') {
+                    return;
+                }
+
+                $snapshot['stage'] = $stage;
+                $sendSnapshot();
+            });
+
+            $youtubeDl->onProgress(function (?string $progressTarget, ?string $percentage = null, ?string $size = null, ?string $speed = null, ?string $eta = null, ?string $totalTime = null) use ($conversion, &$lastProgressAt, &$aborted, &$mediaTargets, &$snapshot, $sendSnapshot): void {
                 // The process destructor flushes the pipes once more after an abort.
                 if ($aborted) {
                     return;
@@ -106,7 +141,27 @@ class DownloadVideoJob implements ShouldBeUnique, ShouldQueue
                     throw new DownloadAbortedException('Download aborted for conversion ' . $conversion->id);
                 }
 
-                DownloadProgress::dispatch($conversion->id, $progressTarget, $percentage, $size, $speed, $eta, $totalTime);
+                // Subtitle files are tiny and would look like a restart at 0 %.
+                if ($progressTarget !== null && self::isSubtitleFile($progressTarget)) {
+                    return;
+                }
+
+                if ($progressTarget !== null && ! in_array($progressTarget, $mediaTargets, true)) {
+                    $mediaTargets[] = $progressTarget;
+                }
+
+                $snapshot = [
+                    'progressTarget' => $progressTarget,
+                    'percentage' => $percentage,
+                    'size' => $size,
+                    'speed' => $speed,
+                    'eta' => $eta,
+                    'totalTime' => $totalTime,
+                    'part' => $progressTarget !== null ? array_search($progressTarget, $mediaTargets, true) + 1 : null,
+                    'stage' => 'downloading',
+                ];
+
+                $sendSnapshot();
             });
 
             $wantsSubs = $conversion->subtitle_mode !== SubtitleMode::None
@@ -281,6 +336,11 @@ class DownloadVideoJob implements ShouldBeUnique, ShouldQueue
                 'Der Download hat zu lange gedauert oder wurde unterbrochen.',
                 $exception !== null ? ConversionFailure::describe($exception) : null,
             ), 'worker');
+    }
+
+    private static function isSubtitleFile(string $fileName): bool
+    {
+        return preg_match('/\.(vtt|srt|ass|ssa|ttml|lrc|json3|srv\d)$/i', $fileName) === 1;
     }
 
     private function shouldRetryWithoutCookies(?Video $video, Options $options, float $elapsedSeconds): bool

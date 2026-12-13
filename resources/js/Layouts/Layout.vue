@@ -72,6 +72,12 @@ const dismissAlert = (id) => {
   alerts.value = alerts.value.filter((alert) => alert.id !== id);
 };
 
+const onListPage = () => page.component === 'Converter/List';
+const progressToastId = (conversionId) =>
+  conversionId ? `conversion-progress-${conversionId}` : undefined;
+// Konvertierungen, deren Ergebnis schon gemeldet wurde.
+const endedConversions = new Set();
+
 onMounted(() => {
   const dismissed = loadDismissedAlerts();
   alerts.value = releaseNotes.filter((alert) => !dismissed.includes(alert.id));
@@ -87,17 +93,39 @@ onMounted(() => {
     .listen('PreviousFilesDeleted', () => {
       toast.info('Zuvor bestehende Dateien wurden gelöscht');
     })
-    .listen('ConversionFinished', () => {
-      toast.success('Konvertierung erfolgreich abgeschlossen');
+    .listen('ConversionFinished', (event) => {
+      // Ersetzt den Fortschritts-Toast derselben Konvertierung.
+      if (event.conversionId) {
+        endedConversions.add(event.conversionId);
+      }
+      toast.success('Konvertierung erfolgreich abgeschlossen', {
+        id: progressToastId(event.conversionId),
+        action: onListPage()
+          ? undefined
+          : {
+              label: 'Ansehen',
+              // eslint-disable-next-line no-undef
+              onClick: () => router.visit(route('conversions.list')),
+            },
+      });
     })
-    .listen('ConversionFailed', () => {
-      toast.error('Konvertierung fehlgeschlagen');
+    .listen('ConversionFailed', (event) => {
+      endedConversions.add(event.conversionId);
+      toast.error('Konvertierung fehlgeschlagen', {
+        id: progressToastId(event.conversionId),
+        description: event.message ?? undefined,
+      });
     })
     .listen('ConversionProgressEvent', (event) => {
+      // Die Liste zeigt den Fortschritt selbst; verspätete Events nach dem
+      // Ende würden den Abschluss-Toast überschreiben.
+      if (onListPage() || endedConversions.has(event.conversionId)) {
+        return;
+      }
       // Ein Toast je Konvertierung, der sich aktualisiert, statt eines neuen
       // Toasts pro Prozentschritt.
-      toast.info('Konvertierung Fortschritt: ' + event.percentage + '%', {
-        id: `conversion-progress-${event.conversionId}`,
+      toast.info(`Konvertierung läuft: ${event.percentage} %`, {
+        id: progressToastId(event.conversionId),
       });
     });
 });

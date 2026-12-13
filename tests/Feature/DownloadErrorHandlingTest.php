@@ -55,6 +55,7 @@ it('stores a long yt-dlp error instead of failing on the column', function (): v
 
     $this->mock(Pr0verterYoutubeDl::class, function (MockInterface $mock) use ($error): void {
         $mock->shouldReceive('onProgress')->andReturnSelf();
+        $mock->shouldReceive('onStage')->andReturnSelf();
         $mock->shouldReceive('download')->andReturn(new VideoCollection([new Video(['error' => $error])]));
     });
 
@@ -73,6 +74,7 @@ it('names the download after the conversion, not the video title', function (): 
 
     $this->mock(Pr0verterYoutubeDl::class, function (MockInterface $mock) use (&$options): void {
         $mock->shouldReceive('onProgress')->andReturnSelf();
+        $mock->shouldReceive('onStage')->andReturnSelf();
         $mock->shouldReceive('download')->andReturnUsing(function (Options $given) use (&$options): VideoCollection {
             $options = $given;
 
@@ -92,6 +94,7 @@ it('explains a download timeout and does not report it', function (): void {
 
     $this->mock(Pr0verterYoutubeDl::class, function (MockInterface $mock): void {
         $mock->shouldReceive('onProgress')->andReturnSelf();
+        $mock->shouldReceive('onStage')->andReturnSelf();
         $mock->shouldReceive('download')->andThrow(new ProcessTimedOutException(new Process(['yt-dlp']), ProcessTimedOutException::TYPE_GENERAL));
     });
 
@@ -109,6 +112,7 @@ it('reports unexpected download errors', function (): void {
 
     $this->mock(Pr0verterYoutubeDl::class, function (MockInterface $mock): void {
         $mock->shouldReceive('onProgress')->andReturnSelf();
+        $mock->shouldReceive('onStage')->andReturnSelf();
         $mock->shouldReceive('download')->andThrow(new RuntimeException('disk full'));
     });
 
@@ -192,6 +196,7 @@ it('retries a YouTube format error once without cookies', function (): void {
 
     $this->mock(Pr0verterYoutubeDl::class, function (MockInterface $mock) use (&$calls): void {
         $mock->shouldReceive('onProgress')->andReturnSelf();
+        $mock->shouldReceive('onStage')->andReturnSelf();
         $mock->shouldReceive('download')->twice()->andReturnUsing(function (Options $options) use (&$calls): VideoCollection {
             $calls[] = $options->toArray()['cookies'];
 
@@ -216,6 +221,7 @@ it('does not retry other download errors', function (): void {
 
     $this->mock(Pr0verterYoutubeDl::class, function (MockInterface $mock): void {
         $mock->shouldReceive('onProgress')->andReturnSelf();
+        $mock->shouldReceive('onStage')->andReturnSelf();
         $mock->shouldReceive('download')->once()->andReturn(new VideoCollection([new Video(['error' => 'Unsupported URL: https://example.com'])]));
     });
 
@@ -235,6 +241,7 @@ it('continues with the video when the retry without cookies works', function ():
 
     $this->mock(Pr0verterYoutubeDl::class, function (MockInterface $mock) use ($downloaded): void {
         $mock->shouldReceive('onProgress')->andReturnSelf();
+        $mock->shouldReceive('onStage')->andReturnSelf();
         $mock->shouldReceive('download')->twice()->andReturn(
             new VideoCollection([new Video(['error' => '[youtube] abc: Requested format is not available'])]),
             new VideoCollection([$downloaded]),
