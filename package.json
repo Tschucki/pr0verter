@@ -39,7 +39,7 @@
     "clsx": "^2.1.1",
     "lucide-vue-next": "^1.0.0",
     "playwright": "^1.57.0",
-    "puppeteer": "24.34.0",
+    "puppeteer": "26.1.0",
     "radix-vue": "^1.9.17",
     "reka-ui": "^2.9.6",
     "tailwind-merge": "^3.4.0",
@@ -49,5 +49,10 @@
     "vue-sonner": "^2.0.8",
     "ziggy-js": "^2.6.0",
     "zod": "^4.6.5"
+  },
+  "overrides": {
+    "@tailwindcss/typography": {
+      "postcss-selector-parser": "^6.1.5"
+    }
   }
 }
