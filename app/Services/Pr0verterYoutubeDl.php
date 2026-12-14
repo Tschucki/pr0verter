@@ -52,6 +52,11 @@ class Pr0verterYoutubeDl
     private $debug;
 
     /**
+     * @var callable(string): void
+     */
+    private $stage;
+
+    /**
      * @var array<int, string>
      */
     private array $extraArgs = [];
@@ -67,6 +72,30 @@ class Pr0verterYoutubeDl
         $this->filesystem = $filesystem ?? new Filesystem;
         $this->progress = static function (?string $progressTarget, string $percentage, string $size, ?string $speed, ?string $eta, ?string $totalTime): void {};
         $this->debug = static function (string $type, string $buffer): void {};
+        $this->stage = static function (string $stage): void {};
+    }
+
+    /**
+     * The phase the last line of yt-dlp output in $buffer belongs to:
+     * reading_page, downloading, merging, extracting_audio or post_processing.
+     */
+    public static function detectStage(string $buffer): ?string
+    {
+        $stage = null;
+
+        foreach (preg_split('/\R/', $buffer) ?: [] as $line) {
+            $stage = match (true) {
+                preg_match('/^\[download] Destination: /', $line) === 1 => 'downloading',
+                preg_match('/^\[(Merger|ffmpeg)] Merging formats/', $line) === 1 => 'merging',
+                preg_match('/^\[ExtractAudio] /', $line) === 1 => 'extracting_audio',
+                preg_match('/^\[(VideoConvertor|VideoRemuxer|Fixup\w+|Metadata|EmbedSubtitle|SubtitlesConvertor)] /', $line) === 1 => 'post_processing',
+                preg_match('/^\[[\w:]+] [^:]+: (Downloading|Extracting)/', $line) === 1,
+                preg_match('/^\[[\w:]+] Extracting URL/', $line) === 1 => 'reading_page',
+                default => $stage,
+            };
+        }
+
+        return $stage;
     }
 
     /**
@@ -113,6 +142,19 @@ class Pr0verterYoutubeDl
     public function onProgress(callable $onProgress): self
     {
         $this->progress = $onProgress;
+
+        return $this;
+    }
+
+    /**
+     * Called with the phase yt-dlp is in (see detectStage()) whenever a line
+     * names one, so the UI can say more than "downloading".
+     *
+     * @param  callable(string): void  $onStage
+     */
+    public function onStage(callable $onStage): self
+    {
+        $this->stage = $onStage;
 
         return $this;
     }
@@ -214,14 +256,24 @@ class Pr0verterYoutubeDl
                 $currentVideo['fileName'] = $match['file'];
             } elseif (preg_match('/\[(download|ffmpeg|ExtractAudio)] Destination: (?<file>.+)/', $buffer, $match) === 1 || preg_match('/\[download] (?<file>.+) has already been downloaded/', $buffer, $match) === 1) {
                 $currentVideo['fileName'] = $match['file'];
-                $progressTarget = basename($match['file']);
             }
 
-            if (preg_match_all(static::PROGRESS_PATTERN, $buffer, $matches, PREG_SET_ORDER) !== false && $matches !== []) {
-                $progress = $this->progress;
+            // A buffer often holds several lines ("100 %" followed by "Merging
+            // formats"); line by line, target, progress and phase keep their order.
+            foreach (preg_split('/\R/', $buffer) ?: [] as $line) {
+                if (preg_match('/\[(download|ffmpeg|ExtractAudio)] Destination: (?<file>.+)/', $line, $match) === 1 || preg_match('/\[download] (?<file>.+) has already been downloaded/', $line, $match) === 1) {
+                    $progressTarget = basename(trim($match['file']));
+                }
 
-                foreach ($matches as $progressMatch) {
-                    $progress($progressTarget, $progressMatch['percentage'], preg_replace('/\s+/', '', $progressMatch['size']), $progressMatch['speed'] ?? null, $progressMatch['eta'] ?? null, $progressMatch['totalTime'] ?? null);
+                $stage = self::detectStage($line);
+                if ($stage !== null) {
+                    ($this->stage)($stage);
+                }
+
+                if (preg_match_all(static::PROGRESS_PATTERN, $line, $matches, PREG_SET_ORDER) !== false && $matches !== []) {
+                    foreach ($matches as $progressMatch) {
+                        ($this->progress)($progressTarget, $progressMatch['percentage'], preg_replace('/\s+/', '', $progressMatch['size']), $progressMatch['speed'] ?? null, $progressMatch['eta'] ?? null, $progressMatch['totalTime'] ?? null);
+                    }
                 }
             }
         });

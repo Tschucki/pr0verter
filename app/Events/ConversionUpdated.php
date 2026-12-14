@@ -2,17 +2,20 @@
 
 namespace App\Events;
 
+use App\Events\Concerns\DispatchesLive;
 use App\Models\Conversion;
 use Illuminate\Broadcasting\Channel;
 use Illuminate\Broadcasting\InteractsWithSockets;
-use Illuminate\Contracts\Broadcasting\ShouldBroadcast;
-use Illuminate\Contracts\Queue\ShouldQueue;
-use Illuminate\Foundation\Events\Dispatchable;
+use Illuminate\Contracts\Broadcasting\ShouldBroadcastNow;
 use Illuminate\Queue\SerializesModels;
 
-class ConversionUpdated implements ShouldBroadcast, ShouldQueue
+/**
+ * Sent right away, so a status change cannot arrive after progress events that
+ * were dispatched later.
+ */
+class ConversionUpdated implements ShouldBroadcastNow
 {
-    use Dispatchable;
+    use DispatchesLive;
     use InteractsWithSockets;
     use SerializesModels;
 
@@ -21,8 +24,6 @@ class ConversionUpdated implements ShouldBroadcast, ShouldQueue
     public string $conversionId;
 
     public array $conversion = [];
-
-    public string $queue = 'events';
 
     public function __construct(string $conversionId)
     {

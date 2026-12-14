@@ -2,17 +2,16 @@
 
 namespace App\Events;
 
+use App\Events\Concerns\DispatchesLive;
 use App\Models\Conversion;
 use Illuminate\Broadcasting\Channel;
 use Illuminate\Broadcasting\InteractsWithSockets;
-use Illuminate\Contracts\Broadcasting\ShouldBroadcast;
-use Illuminate\Contracts\Queue\ShouldQueue;
-use Illuminate\Foundation\Events\Dispatchable;
+use Illuminate\Contracts\Broadcasting\ShouldBroadcastNow;
 use Illuminate\Queue\SerializesModels;
 
-class DownloadProgress implements ShouldBroadcast, ShouldQueue
+class DownloadProgress implements ShouldBroadcastNow
 {
-    use Dispatchable;
+    use DispatchesLive;
     use InteractsWithSockets;
     use SerializesModels;
 
@@ -35,11 +34,20 @@ class DownloadProgress implements ShouldBroadcast, ShouldQueue
 
     public ?string $eta;
 
-    public string $queue = 'events';
+    /**
+     * Which media file is being downloaded: video and audio come as separate
+     * files from YouTube and others, each going from 0 to 100 %.
+     */
+    public ?int $part = null;
+
+    /**
+     * reading_page, downloading, merging, extracting_audio or post_processing.
+     */
+    public ?string $stage = null;
 
     private ?string $totalTime;
 
-    public function __construct(string $conversionId, ?string $progressTarget = null, ?string $percentage = null, ?string $size = null, ?string $speed = null, ?string $eta = null, ?string $totalTime = null)
+    public function __construct(string $conversionId, ?string $progressTarget = null, ?string $percentage = null, ?string $size = null, ?string $speed = null, ?string $eta = null, ?string $totalTime = null, ?int $part = null, ?string $stage = 'downloading')
     {
         $this->conversionId = $conversionId;
         // Null when the conversion was deleted while the download was still running.
@@ -51,6 +59,8 @@ class DownloadProgress implements ShouldBroadcast, ShouldQueue
         $this->speedInMegabytes = self::toMegabytesPerSecond($speed);
         $this->eta = $eta;
         $this->totalTime = $totalTime;
+        $this->part = $part;
+        $this->stage = $stage;
     }
 
     public function broadcastWhen(): bool
@@ -62,6 +72,23 @@ class DownloadProgress implements ShouldBroadcast, ShouldQueue
     {
         return [
             new Channel('session.' . $this->sessionId),
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function broadcastWith(): array
+    {
+        return [
+            'conversionId' => $this->conversionId,
+            'percentage' => $this->percentage,
+            'size' => $this->size,
+            'speed' => $this->speed,
+            'speedInMegabytes' => $this->speedInMegabytes,
+            'eta' => $this->eta,
+            'part' => $this->part,
+            'stage' => $this->stage,
         ];
     }
 

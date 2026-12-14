@@ -25,6 +25,7 @@ use App\Enums\SpeedMode;
 use App\Enums\SubtitleMode;
 use App\Enums\SubtitleStatus;
 use App\Observers\ConversionObserver;
+use App\Support\LiveProgress;
 use App\ValueObjects\ConversionFailure;
 use Database\Factories\ConversionFactory;
 use Illuminate\Database\Eloquent\Attributes\ObservedBy;
@@ -82,6 +83,12 @@ class Conversion extends Model
         $array = parent::toArray();
         $array['progress'] = $this->getProgress();
         $array['public'] = $this->getPublicAttribute();
+        // The last progress of the running step, so a reload does not show an
+        // empty step until the next event.
+        $array['live_progress'] = [
+            'download' => $this->status === ConversionStatus::DOWNLOADING ? LiveProgress::get($this->id, LiveProgress::DOWNLOAD) : null,
+            'encoding' => $this->status === ConversionStatus::PROCESSING ? LiveProgress::get($this->id, LiveProgress::ENCODING) : null,
+        ];
 
         return $array;
     }
@@ -171,7 +178,8 @@ class Conversion extends Model
                 'current_step' => $this->status === ConversionStatus::FAILED,
                 'status' => ConversionStatus::FAILED,
                 'title' => 'Konvertierung fehlgeschlagen',
-                'description' => 'Die Konvertierung ist fehlgeschlagen. ' . $this->error_message,
+                // The list shows error_message below the description.
+                'description' => 'Die Konvertierung ist fehlgeschlagen.',
                 'visible' => $this->status === ConversionStatus::FAILED,
             ],
             [
