@@ -60,7 +60,6 @@ class ConversionProgressEvent implements ShouldBroadcastNow
         return $this->sessionId !== null;
     }
 
-
     /**
      * @return array{conversionId: string, percentage: int, remaining: ?int, rate: ?float}
      */

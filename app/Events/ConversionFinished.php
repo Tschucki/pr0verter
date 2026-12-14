@@ -28,5 +28,4 @@ class ConversionFinished implements ShouldBroadcastNow
         $this->sessionId = $sessionId;
         $this->conversionId = $conversionId;
     }
-
 }

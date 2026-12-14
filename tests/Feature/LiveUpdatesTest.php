@@ -8,6 +8,7 @@ use App\Events\ConversionFailed;
 use App\Events\ConversionFinished;
 use App\Events\ConversionProgressEvent;
 use App\Events\DownloadProgress;
+use App\Jobs\ConversionJob;
 use App\Jobs\DownloadVideoJob;
 use App\Models\Conversion;
 use App\Services\Pr0verterYoutubeDl;
@@ -19,8 +20,11 @@ use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Mockery\MockInterface;
+use Symfony\Component\Process\Process;
 use YoutubeDl\Entity\Video;
 use YoutubeDl\Entity\VideoCollection;
+use YoutubeDl\Options;
+use YoutubeDl\Process\ProcessBuilderInterface;
 
 beforeEach(function (): void {
     app()->alias(Pr0verterYoutubeDl::class, 'pr0verter-yt-dlp');
@@ -185,15 +189,15 @@ it('estimates the time left from the recent encoding speed', function (): void {
     $samples = [[0.0, 10], [1.0, 20], [2.0, 30], [3.0, 40], [4.0, 50], [5.0, 52], [6.0, 54], [7.0, 56]];
 
     $recent = array_slice($samples, 4);
-    expect(App\Jobs\ConversionJob::estimateRemainingSeconds($recent, 7.0))->toBe(22);
+    expect(ConversionJob::estimateRemainingSeconds($recent, 7.0))->toBe(22);
 
     // Old samples drop out of the window.
     $all = $samples;
-    App\Jobs\ConversionJob::estimateRemainingSeconds($all, 20.0, 15.0);
+    ConversionJob::estimateRemainingSeconds($all, 20.0, 15.0);
     expect($all)->toHaveCount(3);
 
     $tooShort = [[0.0, 10], [1.0, 20]];
-    expect(App\Jobs\ConversionJob::estimateRemainingSeconds($tooShort, 1.0))->toBeNull();
+    expect(ConversionJob::estimateRemainingSeconds($tooShort, 1.0))->toBeNull();
 });
 
 it('keeps target, progress and phase in order when yt-dlp prints them in one block', function (): void {
@@ -217,13 +221,13 @@ it('keeps target, progress and phase in order when yt-dlp prints them in one blo
         'Deleting original file /tmp/x/abc.f137.mp4 (pass -k to keep)',
     ]) . "\n";
 
-    $builder = new class($transcript) implements YoutubeDl\Process\ProcessBuilderInterface
+    $builder = new class($transcript) implements ProcessBuilderInterface
     {
         public function __construct(private string $transcript) {}
 
-        public function build(?string $binPath, ?string $pythonPath, array $arguments = []): Symfony\Component\Process\Process
+        public function build(?string $binPath, ?string $pythonPath, array $arguments = []): Process
         {
-            return new Symfony\Component\Process\Process(['printf', '%s', $this->transcript]);
+            return new Process(['printf', '%s', $this->transcript]);
         }
     };
 
@@ -235,7 +239,7 @@ it('keeps target, progress and phase in order when yt-dlp prints them in one blo
         ->onProgress(function (?string $target, string $percentage) use (&$log): void {
             $log[] = 'progress ' . $target . ' ' . $percentage;
         })
-        ->download(YoutubeDl\Options::create()->downloadPath(sys_get_temp_dir())->url('https://www.youtube.com/watch?v=abc'));
+        ->download(Options::create()->downloadPath(sys_get_temp_dir())->url('https://www.youtube.com/watch?v=abc'));
 
     expect(array_values(array_unique($log)))->toBe([
         'stage reading_page',

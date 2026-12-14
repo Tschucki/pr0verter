@@ -69,7 +69,6 @@ class DownloadProgress implements ShouldBroadcastNow
         return $this->sessionId !== null;
     }
 
-
     /**
      * @return array<string, mixed>
      */
