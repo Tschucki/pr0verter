@@ -8,12 +8,25 @@ use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use ProtoneMedia\LaravelFFMpeg\Support\FFMpeg;
+use Throwable;
 
 class Cleanup extends Command
 {
+    public const int ORPHAN_GRACE_HOURS = 2;
+
     protected $signature = 'app:cleanup';
 
     protected $description = 'Command description';
+
+    /**
+     * "<uuid>.mp4", "<uuid>_converted.mp4" and "<uuid>.f137.mp4.part" all map to "<uuid>".
+     */
+    public static function baseName(string $fileName): string
+    {
+        $base = Str::before(basename($fileName), '.');
+
+        return (string) preg_replace('/[-_]converted$/', '', $base);
+    }
 
     public function handle(): void
     {
@@ -46,13 +59,26 @@ class Cleanup extends Command
 
         $this->info('Found ' . $localFiles->count() . ' files');
 
-        $orphanedFiles = $localFiles->filter(function ($fileName) {
-            $hash = Str::before($fileName, '.');
-            if (Str::contains($hash, '-converted')) {
-                $hash = Str::before($hash, '-converted');
+        $knownBaseNames = File::query()
+            ->pluck('filename')
+            ->map(fn (string $fileName): string => self::baseName($fileName))
+            ->flip();
+        $graceCutoff = now()->subHours(self::ORPHAN_GRACE_HOURS)->timestamp;
+        $disk = Storage::disk('conversions');
+
+        $orphanedFiles = $localFiles->filter(function (string $fileName) use ($knownBaseNames, $graceCutoff, $disk): bool {
+            // A running encode writes "<uuid>_converted.mp4" (or "<uuid>.mp4"/".mp3")
+            // while the row still holds the input name, so match on the base name.
+            if ($knownBaseNames->has(self::baseName($fileName))) {
+                return false;
             }
 
-            return ! File::where('filename', $fileName)->exists() && ! File::where('filename', $hash)->exists();
+            // Downloads write files before their row exists. Leave anything recent alone.
+            try {
+                return $disk->lastModified($fileName) < $graceCutoff;
+            } catch (Throwable) {
+                return false;
+            }
         });
 
         $this->info('Deleting ' . $orphanedFiles->count() . ' orphaned files');

@@ -10,7 +10,6 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Facades\Storage;
-use Illuminate\Support\Str;
 
 #[ObservedBy(FileObserver::class)]
 class File extends Model
@@ -49,7 +48,8 @@ class File extends Model
 
     public function convertedFileName(): string
     {
-        return Str::rtrim($this->filename, '.' . $this->extension) . '-converted.mp4';
+        // Same name the ConversionJob writes for mp4 input.
+        return pathinfo($this->filename, PATHINFO_FILENAME) . '_converted.mp4';
     }
 
     public function deleteLocalFile(): void
