@@ -1,23 +1,22 @@
 <script setup>
-import { cn } from '@/lib/utils';
-import { StepperItem, useForwardProps } from 'radix-vue';
-
-import { computed } from 'vue';
+import { reactiveOmit } from '@vueuse/core';
+import { cn } from 'cn';
+import { StepperItem, useForwardProps } from 'reka-ui';
 
 const props = defineProps({
   step: { type: Number, required: true },
   disabled: { type: Boolean, required: false },
   completed: { type: Boolean, required: false },
   asChild: { type: Boolean, required: false },
-  as: { type: null, required: false },
-  class: { type: null, required: false },
+  as: { type: [String, Object, Function], required: false },
+  class: {
+    type: [Boolean, null, String, Object, Array],
+    required: false,
+    skipCheck: true,
+  },
 });
 
-const delegatedProps = computed(() => {
-  const { class: _, ...delegated } = props;
-
-  return delegated;
-});
+const delegatedProps = reactiveOmit(props, 'class');
 
 const forwarded = useForwardProps(delegatedProps);
 </script>
@@ -25,13 +24,13 @@ const forwarded = useForwardProps(delegatedProps);
 <template>
   <StepperItem
     v-slot="slotProps"
+    v-bind="forwarded"
     :class="
       cn(
-        'group flex items-center gap-2 data-disabled:pointer-events-none',
+        'group flex items-center gap-2 data-[disabled]:pointer-events-none',
         props.class
       )
-    "
-    v-bind="forwarded">
+    ">
     <slot v-bind="slotProps" />
   </StepperItem>
 </template>

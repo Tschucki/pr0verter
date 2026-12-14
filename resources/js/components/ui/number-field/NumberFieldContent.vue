@@ -1,8 +1,12 @@
 <script setup>
-import { cn } from '@/lib/utils';
+import { cn } from 'cn';
 
 const props = defineProps({
-  class: { type: null, required: false },
+  class: {
+    type: [Boolean, null, String, Object, Array],
+    required: false,
+    skipCheck: true,
+  },
 });
 </script>
 
@@ -10,7 +14,7 @@ const props = defineProps({
   <div
     :class="
       cn(
-        'relative has-data-[slot=decrement]:*:data-[slot=input]:pl-5 has-data-[slot=increment]:*:data-[slot=input]:pr-5',
+        'relative [&>[data-slot=input]]:has-[[data-slot=decrement]]:pl-5 [&>[data-slot=input]]:has-[[data-slot=increment]]:pr-5',
         props.class
       )
     ">

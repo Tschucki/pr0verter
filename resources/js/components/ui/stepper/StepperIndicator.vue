@@ -1,39 +1,39 @@
 <script setup>
-import { cn } from '@/lib/utils';
-import { StepperIndicator, useForwardProps } from 'radix-vue';
-
-import { computed } from 'vue';
+import { reactiveOmit } from '@vueuse/core';
+import { cn } from 'cn';
+import { StepperIndicator, useForwardProps } from 'reka-ui';
 
 const props = defineProps({
   asChild: { type: Boolean, required: false },
-  as: { type: null, required: false },
-  class: { type: null, required: false },
+  as: { type: [String, Object, Function], required: false },
+  class: {
+    type: [Boolean, null, String, Object, Array],
+    required: false,
+    skipCheck: true,
+  },
 });
 
-const delegatedProps = computed(() => {
-  const { class: _, ...delegated } = props;
-
-  return delegated;
-});
+const delegatedProps = reactiveOmit(props, 'class');
 
 const forwarded = useForwardProps(delegatedProps);
 </script>
 
 <template>
   <StepperIndicator
+    v-slot="slotProps"
+    v-bind="forwarded"
     :class="
       cn(
-        'text-muted-foreground/50 inline-flex h-10 w-10 items-center justify-center rounded-full',
+        'text-muted-foreground/50 inline-flex h-8 w-8 items-center justify-center rounded-full',
         // Disabled
-        'group-data-disabled:text-muted-foreground group-data-disabled:opacity-50',
+        'group-data-[disabled]:text-muted-foreground group-data-[disabled]:opacity-50',
         // Active
         'group-data-[state=active]:bg-primary group-data-[state=active]:text-primary-foreground',
         // Completed
         'group-data-[state=completed]:bg-accent group-data-[state=completed]:text-accent-foreground',
         props.class
       )
-    "
-    v-bind="forwarded">
-    <slot />
+    ">
+    <slot v-bind="slotProps" />
   </StepperIndicator>
 </template>

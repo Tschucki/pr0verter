@@ -1,15 +1,8 @@
 <script setup>
-import { Button, buttonVariants } from '@/components/ui/button';
+import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card';
+import { Card } from '@/components/ui/card';
 import { cn } from '@/lib/utils.js';
 import {
   Stepper,
@@ -29,9 +22,10 @@ import {
   Loader,
   Loader2,
   Music,
+  Plus,
   StopCircle,
   X,
-} from 'lucide-vue-next';
+} from '@lucide/vue';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { Head, Link, usePage } from '@inertiajs/vue3';
 import { toast } from 'vue-sonner';
@@ -301,20 +295,23 @@ const stepState = (step) => {
     : 'Ausstehend';
 };
 
-// Schritt-Symbol im Look eines runden Buttons, aber ohne Button-Rolle und
-// immer 36 px (kein Bedienelement, daher keine 44-px-Regel).
+// Schritt-Symbol: runder Punkt, immer 32 px (kein Bedienelement, daher
+// keine 44-px-Regel).
 const stepIconClass = (step) =>
   cn(
-    buttonVariants({
-      variant: step.completed || step.current_step ? 'default' : 'outline',
-      size: 'icon',
-    }),
-    step.completed &&
+    'relative z-10 flex size-8 shrink-0 items-center justify-center rounded-full border [&_svg]:size-4',
+    step.completed && 'bg-primary text-primary-foreground border-primary',
+    !step.completed &&
       step.current_step &&
-      'ring-ring ring-offset-background ring-2 ring-offset-2',
-    step.current_step === false && 'opacity-50',
-    'pointer-coarse:size-9 z-10 shrink-0 rounded-full'
+      'border-primary text-primary bg-primary/10',
+    !step.completed &&
+      !step.current_step &&
+      'border-input text-muted-foreground bg-card',
+    step.current_step === false && 'opacity-60'
   );
+
+const visibleSteps = (conversion) =>
+  conversion.progress.filter((step) => step.visible);
 
 const formatQualityTier = (tier) => {
   const tiers = {
@@ -329,8 +326,8 @@ const formatQualityTier = (tier) => {
 
 const getQualityTierVariant = (tier) => {
   const variants = {
-    ultra_hd: 'default',
-    full_hd: 'default',
+    ultra_hd: 'secondary',
+    full_hd: 'secondary',
     hd: 'secondary',
     sd: 'secondary',
     low_res: 'outline',
@@ -375,270 +372,263 @@ onBeforeUnmount(() => {
       content="Der pr0verter ist ein Converter für das pr0gramm. Hier kannst Videos konvertieren." />
   </Head>
   <div class="grid w-full items-start gap-6">
-    <h1 class="scroll-m-20 text-4xl font-extrabold tracking-tight lg:text-5xl">
-      Meine Konvertierungen
-    </h1>
+    <div
+      class="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+      <div class="space-y-2">
+        <h1 class="text-3xl font-semibold tracking-tight md:text-4xl">
+          Meine Konvertierungen
+        </h1>
+        <p class="text-muted-foreground text-base">
+          Fortschritt, Downloads und öffentliche Links deiner Sitzung.
+        </p>
+      </div>
+      <Button
+        v-if="allConversions.length > 0"
+        as-child
+        variant="outline"
+        class="shrink-0">
+        <Link :href="route('home')">
+          <Plus aria-hidden="true" />
+          Neue Konvertierung
+        </Link>
+      </Button>
+    </div>
 
-    <div class="grid grid-cols-1">
-      <Card
-        v-for="conversion in allConversions"
-        :key="conversion.id"
-        :class="cn($attrs.class ?? '')">
-        <div class="flex flex-col gap-4 p-6 md:flex-row">
-          <div
-            class="bg-muted relative aspect-video h-28 shrink-0 overflow-hidden rounded">
-            <img
-              v-if="conversion.thumbnail_path"
-              :src="`${route('conversions.thumbnail', conversion.id)}?v=${conversion.updated_at}`"
-              :alt="`Vorschau für ${conversion.file?.filename ?? 'Konvertierung'}`"
-              class="absolute inset-0 h-full w-full object-contain"
-              loading="lazy" />
-            <div v-else class="flex h-full w-full items-center justify-center">
-              <Music
-                v-if="conversion.audio_only"
-                aria-hidden="true"
-                class="text-muted-foreground h-6 w-6" />
-              <Film
-                v-else
-                aria-hidden="true"
-                class="text-muted-foreground h-6 w-6" />
-            </div>
-          </div>
-          <div class="-m-6 min-w-0 flex-1 md:-my-6 md:-mr-6 md:ml-0">
-            <CardHeader>
-              <CardTitle class="truncate"
-                >{{ conversion.file?.filename ?? 'Noch nicht vorhanden' }}
-              </CardTitle>
-              <CardDescription>
-                <span v-if="conversion.file?.created_at_diff"
-                  >Hochgeladen {{ conversion.file.created_at_diff }}</span
-                >
-              </CardDescription>
-              <div
-                v-if="
-                  conversion.quality_tier ||
-                  (conversion.status === 'finished' &&
-                    conversion.subtitle_status)
-                "
-                class="mt-4 flex flex-wrap items-center gap-2">
-                <Badge
-                  v-if="conversion.quality_tier"
-                  :variant="getQualityTierVariant(conversion.quality_tier)">
-                  {{ formatQualityTier(conversion.quality_tier) }}
-                </Badge>
-                <span
-                  v-if="
-                    conversion.status === 'finished' &&
-                    conversion.subtitle_status
-                  "
-                  class="inline-flex items-center"
-                  role="img"
-                  :aria-label="subtitleTooltip(conversion.subtitle_status)"
-                  :title="subtitleTooltip(conversion.subtitle_status)">
-                  <Captions
-                    v-if="
-                      conversion.subtitle_status === 'embedded' ||
-                      conversion.subtitle_status === 'burnt'
-                    "
-                    :class="[
-                      'size-4',
-                      conversion.subtitle_status === 'burnt'
-                        ? 'text-foreground'
-                        : 'text-muted-foreground',
-                    ]" />
-                  <CaptionsOff
-                    v-else-if="conversion.subtitle_status === 'unavailable'"
-                    class="text-muted-foreground size-4" />
-                </span>
-              </div>
-            </CardHeader>
-            <CardContent class="grid gap-4">
-              <div>
-                <Stepper
-                  class="mx-auto flex w-full flex-col justify-start gap-10"
-                  orientation="vertical">
-                  <StepperItem
-                    v-for="step in conversion.progress.filter(
-                      (step) => step.visible
-                    )"
-                    :key="step.order"
-                    :step="step.order"
-                    class="relative flex w-full items-start gap-6">
-                    <StepperSeparator
-                      v-if="
-                        step !==
-                        conversion.progress.filter((s) => s.visible)[
-                          conversion.progress.filter((s) => s.visible).length -
-                            1
-                        ]
-                      "
-                      class="bg-muted group-data-[state=completed]:bg-primary absolute top-[38px] left-[18px] block h-[105%] w-0.5 shrink-0 rounded-full" />
-
-                    <div aria-hidden="true" :class="stepIconClass(step)">
-                      <Check v-if="step.completed" class="size-5" />
-                      <X
-                        v-else-if="
-                          step.completed === false &&
-                          step.current_step === false
-                        "
-                        class="size-5" />
-                      <Loader
-                        v-else-if="
-                          step.current_step && step.completed === false
-                        "
-                        class="size-5 animate-spin" />
-                      <Dot v-else />
-                    </div>
-
-                    <div class="flex min-w-0 flex-1 flex-col gap-1">
-                      <StepperTitle
-                        as="h3"
-                        :class="[step.current_step && 'text-primary']"
-                        class="text-sm font-semibold transition lg:text-base">
-                        <span class="sr-only">{{ stepState(step) }}: </span>
-                        {{ step.title }}
-                      </StepperTitle>
-                      <StepperDescription
-                        :class="[step.current_step && 'text-primary']"
-                        class="text-muted-foreground text-xs transition lg:text-sm">
-                        {{ step.description }}
-                        <strong
-                          v-if="
-                            step.status === 'failed' && conversion.error_message
-                          ">
-                          <br />
-                          {{ conversion.error_message }}
-                        </strong>
-                      </StepperDescription>
-                      <div
-                        v-if="
-                          step.status === 'processing' &&
-                          step.current_step &&
-                          !step.completed
-                        "
-                        class="mt-2 grid w-full max-w-md gap-1.5">
-                        <ProgressBar
-                          :value="conversion.progressEvent?.percentage ?? null"
-                          label="Fortschritt der Konvertierung"
-                          :value-text="
-                            conversion.progressEvent
-                              ? encodingText(conversion.progressEvent)
-                              : 'Wird gestartet'
-                          " />
-                        <p
-                          class="text-muted-foreground text-xs tabular-nums lg:text-sm">
-                          {{
-                            conversion.progressEvent
-                              ? encodingText(conversion.progressEvent)
-                              : 'Wird gestartet …'
-                          }}
-                        </p>
-                      </div>
-                      <div
-                        v-if="
-                          step.status === 'downloading' &&
-                          step.current_step &&
-                          !step.completed
-                        "
-                        class="mt-2 grid w-full max-w-md gap-1.5">
-                        <ProgressBar
-                          :value="
-                            downloadPercentage(conversion.downloadProgressEvent)
-                          "
-                          label="Fortschritt des Downloads"
-                          :value-text="
-                            conversion.downloadProgressEvent
-                              ? downloadText(conversion.downloadProgressEvent)
-                              : 'Wird gestartet'
-                          " />
-                        <p
-                          class="text-muted-foreground text-xs tabular-nums lg:text-sm">
-                          {{
-                            conversion.downloadProgressEvent
-                              ? downloadText(conversion.downloadProgressEvent)
-                              : 'Wird gestartet …'
-                          }}
-                        </p>
-                      </div>
-                    </div>
-                  </StepperItem>
-                </Stepper>
-              </div>
-            </CardContent>
-            <CardFooter>
-              <div class="grid w-full grid-cols-1 gap-4">
-                <Button v-if="conversion.downloadable" as-child class="w-full">
-                  <a
-                    id="download-button"
-                    :href="route('conversions.download', conversion.id)"
-                    target="_blank">
-                    <Download aria-hidden="true" />
-                    Datei herunterladen
-                  </a>
-                </Button>
-                <Button
-                  v-else-if="isActive(conversion)"
-                  id="download-button"
-                  disabled
-                  class="w-full">
-                  <Loader2 class="animate-spin" aria-hidden="true" />
-                  Datei wird vorbereitet …
-                </Button>
-                <Button v-else id="download-button" disabled class="w-full">
-                  <Download aria-hidden="true" />
-                  Keine Datei verfügbar
-                </Button>
-                <Button
-                  :disabled="!conversion.downloadable"
-                  class="w-full"
-                  variant="outline"
-                  @click="togglePublic(conversion)">
-                  <LinkIcon aria-hidden="true" />
-                  {{
-                    conversion.public === false
-                      ? 'Link öffentlich machen & kopieren'
-                      : 'Öffentlichen Link deaktivieren'
-                  }}
-                </Button>
-                <Button
-                  id="cancel-conversion-button"
-                  :disabled="!isActive(conversion)"
-                  class="w-full"
-                  variant="outline"
-                  @click="cancelConversion(conversion)">
-                  <StopCircle aria-hidden="true" />
-                  Konvertierung abbrechen
-                </Button>
-                <p class="text-muted-foreground text-sm">
-                  Öffentliche Links können direkt beim Upload auf pr0gramm
-                  eingegeben werden.
-                  <a
-                    target="_blank"
-                    rel="noopener"
-                    href="https://pr0gramm.com/upload"
-                    class="text-primary underline underline-offset-4"
-                    >Direkt zum Upload</a
-                  >
-                </p>
-              </div>
-            </CardFooter>
+    <Card
+      v-for="conversion in allConversions"
+      :key="conversion.id"
+      class="gap-0 py-0">
+      <div class="flex flex-col gap-5 p-5 sm:flex-row sm:p-6">
+        <div
+          class="bg-muted relative aspect-video w-full shrink-0 overflow-hidden rounded-lg sm:w-44">
+          <img
+            v-if="conversion.thumbnail_path"
+            :src="`${route('conversions.thumbnail', conversion.id)}?v=${conversion.updated_at}`"
+            :alt="`Vorschau für ${conversion.file?.filename ?? 'Konvertierung'}`"
+            class="absolute inset-0 h-full w-full object-contain"
+            loading="lazy" />
+          <div v-else class="flex h-full w-full items-center justify-center">
+            <Music
+              v-if="conversion.audio_only"
+              aria-hidden="true"
+              class="text-muted-foreground size-6" />
+            <Film
+              v-else
+              aria-hidden="true"
+              class="text-muted-foreground size-6" />
           </div>
         </div>
-      </Card>
-      <Card v-if="allConversions.length === 0" class="text-center">
-        <CardHeader>
-          <CardTitle class="text-2xl"
-            >Keine Konvertierungen vorhanden
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <Button as-child class="mt-4">
-            <Link :href="route('home')">Neue Konvertierung starten</Link>
+        <div class="min-w-0 flex-1 space-y-1.5">
+          <h2 class="truncate text-base font-semibold tracking-tight">
+            {{ conversion.file?.filename ?? 'Noch nicht vorhanden' }}
+          </h2>
+          <p
+            v-if="conversion.file?.created_at_diff"
+            class="text-muted-foreground text-sm">
+            Hochgeladen {{ conversion.file.created_at_diff }}
+          </p>
+          <div
+            v-if="
+              conversion.quality_tier ||
+              (conversion.status === 'finished' && conversion.subtitle_status)
+            "
+            class="flex flex-wrap items-center gap-2 pt-1">
+            <Badge
+              v-if="conversion.quality_tier"
+              :variant="getQualityTierVariant(conversion.quality_tier)">
+              {{ formatQualityTier(conversion.quality_tier) }}
+            </Badge>
+            <span
+              v-if="
+                conversion.status === 'finished' && conversion.subtitle_status
+              "
+              class="inline-flex items-center"
+              role="img"
+              :aria-label="subtitleTooltip(conversion.subtitle_status)"
+              :title="subtitleTooltip(conversion.subtitle_status)">
+              <Captions
+                v-if="
+                  conversion.subtitle_status === 'embedded' ||
+                  conversion.subtitle_status === 'burnt'
+                "
+                :class="[
+                  'size-4',
+                  conversion.subtitle_status === 'burnt'
+                    ? 'text-foreground'
+                    : 'text-muted-foreground',
+                ]" />
+              <CaptionsOff
+                v-else-if="conversion.subtitle_status === 'unavailable'"
+                class="text-muted-foreground size-4" />
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <div class="border-t px-5 py-5 sm:px-6">
+        <Stepper class="flex w-full flex-col gap-6" orientation="vertical">
+          <StepperItem
+            v-for="(step, index) in visibleSteps(conversion)"
+            :key="step.order"
+            :step="step.order"
+            class="relative flex w-full items-start gap-4">
+            <StepperSeparator
+              v-if="index < visibleSteps(conversion).length - 1"
+              :class="[step.completed ? 'bg-primary' : 'bg-border']"
+              class="absolute top-9 -bottom-5 left-[15px] block h-auto w-0.5 shrink-0 rounded-full" />
+
+            <div aria-hidden="true" :class="stepIconClass(step)">
+              <Check v-if="step.completed" />
+              <X
+                v-else-if="
+                  step.completed === false && step.current_step === false
+                " />
+              <Loader
+                v-else-if="step.current_step && step.completed === false"
+                class="animate-spin" />
+              <Dot v-else />
+            </div>
+
+            <div class="flex min-w-0 flex-1 flex-col gap-0.5 pt-1">
+              <StepperTitle
+                as="h3"
+                :class="[step.current_step && 'text-primary']"
+                class="text-sm font-medium whitespace-normal transition-colors">
+                <span class="sr-only">{{ stepState(step) }}: </span>
+                {{ step.title }}
+              </StepperTitle>
+              <StepperDescription
+                class="text-muted-foreground text-sm transition-colors">
+                {{ step.description }}
+                <strong
+                  v-if="step.status === 'failed' && conversion.error_message"
+                  class="text-destructive mt-1 block font-medium">
+                  {{ conversion.error_message }}
+                </strong>
+              </StepperDescription>
+              <div
+                v-if="
+                  step.status === 'processing' &&
+                  step.current_step &&
+                  !step.completed
+                "
+                class="mt-2 grid w-full max-w-md gap-1.5">
+                <ProgressBar
+                  :value="conversion.progressEvent?.percentage ?? null"
+                  label="Fortschritt der Konvertierung"
+                  :value-text="
+                    conversion.progressEvent
+                      ? encodingText(conversion.progressEvent)
+                      : 'Wird gestartet'
+                  " />
+                <p class="text-muted-foreground text-sm tabular-nums">
+                  {{
+                    conversion.progressEvent
+                      ? encodingText(conversion.progressEvent)
+                      : 'Wird gestartet …'
+                  }}
+                </p>
+              </div>
+              <div
+                v-if="
+                  step.status === 'downloading' &&
+                  step.current_step &&
+                  !step.completed
+                "
+                class="mt-2 grid w-full max-w-md gap-1.5">
+                <ProgressBar
+                  :value="downloadPercentage(conversion.downloadProgressEvent)"
+                  label="Fortschritt des Downloads"
+                  :value-text="
+                    conversion.downloadProgressEvent
+                      ? downloadText(conversion.downloadProgressEvent)
+                      : 'Wird gestartet'
+                  " />
+                <p class="text-muted-foreground text-sm tabular-nums">
+                  {{
+                    conversion.downloadProgressEvent
+                      ? downloadText(conversion.downloadProgressEvent)
+                      : 'Wird gestartet …'
+                  }}
+                </p>
+              </div>
+            </div>
+          </StepperItem>
+        </Stepper>
+      </div>
+
+      <div class="bg-muted/30 space-y-4 border-t px-5 py-5 sm:px-6">
+        <div class="grid grid-cols-1 gap-2 sm:grid-cols-3">
+          <Button v-if="conversion.downloadable" as-child>
+            <a
+              id="download-button"
+              :href="route('conversions.download', conversion.id)"
+              target="_blank">
+              <Download aria-hidden="true" />
+              Herunterladen
+            </a>
           </Button>
-        </CardContent>
-      </Card>
-    </div>
+          <Button
+            v-else-if="isActive(conversion)"
+            id="download-button"
+            disabled>
+            <Loader2 class="animate-spin" aria-hidden="true" />
+            Wird vorbereitet …
+          </Button>
+          <Button v-else id="download-button" disabled>
+            <Download aria-hidden="true" />
+            Keine Datei
+          </Button>
+          <Button
+            :disabled="!conversion.downloadable"
+            variant="outline"
+            @click="togglePublic(conversion)">
+            <LinkIcon aria-hidden="true" />
+            {{
+              conversion.public === false ? 'Link teilen' : 'Link deaktivieren'
+            }}
+          </Button>
+          <Button
+            id="cancel-conversion-button"
+            :disabled="!isActive(conversion)"
+            variant="outline"
+            @click="cancelConversion(conversion)">
+            <StopCircle aria-hidden="true" />
+            Abbrechen
+          </Button>
+        </div>
+        <p class="text-muted-foreground text-sm">
+          „Link teilen“ macht die Datei öffentlich und kopiert den Link. Den
+          kannst du direkt beim Upload auf pr0gramm eingeben.
+          <a
+            target="_blank"
+            rel="noopener"
+            href="https://pr0gramm.com/upload"
+            class="text-foreground font-medium underline underline-offset-4"
+            >Direkt zum Upload</a
+          >
+        </p>
+      </div>
+    </Card>
+
+    <Card
+      v-if="allConversions.length === 0"
+      class="items-center gap-4 border border-dashed px-6 py-14 text-center shadow-none ring-0">
+      <div
+        class="bg-muted text-muted-foreground flex size-12 items-center justify-center rounded-full">
+        <Film class="size-5" aria-hidden="true" />
+      </div>
+      <div class="space-y-1">
+        <h2 class="text-lg font-semibold tracking-tight">
+          Noch keine Konvertierungen
+        </h2>
+        <p class="text-muted-foreground text-sm">
+          Starte eine Konvertierung, dann siehst du hier ihren Fortschritt.
+        </p>
+      </div>
+      <Button as-child>
+        <Link :href="route('home')">Neue Konvertierung starten</Link>
+      </Button>
+    </Card>
   </div>
 </template>
-
-<style scoped></style>

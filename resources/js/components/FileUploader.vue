@@ -1,5 +1,5 @@
 <script setup>
-import { CloudUpload } from 'lucide-vue-next';
+import { CloudUpload } from '@lucide/vue';
 import { useDropZone } from '@vueuse/core';
 import { ref } from 'vue';
 

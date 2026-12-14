@@ -1,31 +1,30 @@
 <script setup>
-import { cn } from '@/lib/utils';
-import { TabsList } from 'radix-vue';
-import { computed } from 'vue';
+import { reactiveOmit } from '@vueuse/core';
+import { cn } from 'cn';
+import { TabsList } from 'reka-ui';
+import { tabsListVariants } from '.';
 
 const props = defineProps({
   loop: { type: Boolean, required: false },
   asChild: { type: Boolean, required: false },
-  as: { type: null, required: false },
-  class: { type: null, required: false },
+  as: { type: [String, Object, Function], required: false },
+  class: {
+    type: [Boolean, null, String, Object, Array],
+    required: false,
+    skipCheck: true,
+  },
+  variant: { type: null, required: false, default: 'default' },
 });
 
-const delegatedProps = computed(() => {
-  const { class: _, ...delegated } = props;
-
-  return delegated;
-});
+const delegatedProps = reactiveOmit(props, 'class', 'variant');
 </script>
 
 <template>
   <TabsList
-    :class="
-      cn(
-        'bg-muted text-muted-foreground inline-flex items-center justify-center rounded-md p-1',
-        props.class
-      )
-    "
-    v-bind="delegatedProps">
+    data-slot="tabs-list"
+    :data-variant="variant"
+    v-bind="delegatedProps"
+    :class="cn(tabsListVariants({ variant }), props.class)">
     <slot />
   </TabsList>
 </template>

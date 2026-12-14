@@ -3,6 +3,7 @@ import { Input } from '@/components/ui/input/index.js';
 import { Label } from '@/components/ui/label/index.js';
 import { Head, useForm } from '@inertiajs/vue3';
 import { Button } from '@/components/ui/button/index.js';
+import { Card } from '@/components/ui/card/index.js';
 
 const form = useForm({
   email: '',
@@ -22,43 +23,43 @@ const onSubmit = () => {
       name="description"
       content="Der pr0verter ist ein Converter für das pr0gramm. Hier kannst Videos konvertieren." />
   </Head>
-  <form class="grid w-full items-start gap-6" @submit.prevent="onSubmit">
-    <h1 class="scroll-m-20 text-4xl font-extrabold tracking-tight lg:text-5xl">
-      Login
-    </h1>
-    <fieldset class="grid gap-6 rounded-lg border p-4">
-      <legend class="-ml-1 px-1 text-sm font-medium">
-        Mit bestehendem Account einloggen
-      </legend>
-      <Label for="email" class="text-sm font-medium">
-        E-Mail
-        <Input
-          id="email"
-          v-model="form.email"
-          autocomplete="username"
-          type="email"
-          class="mt-1"
-          required />
-      </Label>
-      <Label for="password" class="text-sm font-medium">
-        Passwort
-        <Input
-          id="password"
-          v-model="form.password"
-          type="password"
-          autocomplete="current-password"
-          class="mt-1"
-          required />
-      </Label>
-      <p
-        v-if="form.errors.email"
-        role="alert"
-        class="text-destructive text-sm font-medium">
-        {{ form.errors.email }}
-      </p>
-      <Button type="submit" class="mt-4 w-full">Login</Button>
-    </fieldset>
-  </form>
+  <div class="mx-auto w-full max-w-sm py-8">
+    <Card class="gap-6 px-6">
+      <div class="space-y-1.5">
+        <h1 class="text-2xl font-semibold tracking-tight">Login</h1>
+        <p class="text-muted-foreground text-sm">
+          Mit bestehendem Account einloggen.
+        </p>
+      </div>
+      <form class="grid gap-4" @submit.prevent="onSubmit">
+        <div class="grid gap-2">
+          <Label for="email">E-Mail</Label>
+          <Input
+            id="email"
+            v-model="form.email"
+            autocomplete="username"
+            type="email"
+            required />
+        </div>
+        <div class="grid gap-2">
+          <Label for="password">Passwort</Label>
+          <Input
+            id="password"
+            v-model="form.password"
+            type="password"
+            autocomplete="current-password"
+            required />
+        </div>
+        <p
+          v-if="form.errors.email"
+          role="alert"
+          class="text-destructive text-sm font-medium">
+          {{ form.errors.email }}
+        </p>
+        <Button type="submit" class="mt-2 w-full" :disabled="form.processing">
+          Login
+        </Button>
+      </form>
+    </Card>
+  </div>
 </template>
-
-<style scoped></style>

@@ -1,16 +1,24 @@
 <script setup>
-import { cn } from '@/lib/utils';
+import { cn } from 'cn';
 
 const props = defineProps({
-  class: { type: null, required: false },
+  class: {
+    type: [Boolean, null, String, Object, Array],
+    required: false,
+    skipCheck: true,
+  },
 });
 </script>
 
 <template>
-  <h2
+  <div
+    data-slot="card-title"
     :class="
-      cn('text-2xl leading-none font-semibold tracking-tight', props.class)
+      cn(
+        'cn-font-heading text-base leading-normal font-medium group-data-[size=sm]/card:text-sm',
+        props.class
+      )
     ">
     <slot />
-  </h2>
+  </div>
 </template>

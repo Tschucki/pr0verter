@@ -1,7 +1,16 @@
 <script setup>
+import { cn } from 'cn';
 import { ErrorMessage } from 'vee-validate';
 import { toValue } from 'vue';
 import { useFormField } from './useFormField';
+
+const props = defineProps({
+  class: {
+    type: [Boolean, null, String, Object, Array],
+    required: false,
+    skipCheck: true,
+  },
+});
 
 const { name, formMessageId } = useFormField();
 </script>
@@ -9,7 +18,8 @@ const { name, formMessageId } = useFormField();
 <template>
   <ErrorMessage
     :id="formMessageId"
-    :name="toValue(name)"
+    data-slot="form-message"
     as="p"
-    class="text-destructive text-sm font-medium" />
+    :name="toValue(name)"
+    :class="cn('text-destructive text-sm', props.class)" />
 </template>

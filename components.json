@@ -1,11 +1,11 @@
 {
   "$schema": "https://shadcn-vue.com/schema.json",
-  "style": "new-york",
+  "style": "reka-vega",
   "typescript": false,
   "tailwind": {
-    "config": "tailwind.config.js",
+    "config": "",
     "css": "resources/css/app.css",
-    "baseColor": "gray",
+    "baseColor": "stone",
     "cssVariables": true,
     "prefix": ""
   },
@@ -16,5 +16,7 @@
     "ui": "@/components/ui",
     "lib": "@/lib"
   },
-  "iconLibrary": "lucide"
+  "iconLibrary": "lucide",
+  "pointer": true,
+  "rtl": false
 }

@@ -1,21 +1,25 @@
 <script setup>
+import { CheckIcon } from '@lucide/vue';
 import { reactiveOmit } from '@vueuse/core';
-import { Check } from 'lucide-vue-next';
+import { cn } from 'cn';
 import {
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   useForwardProps,
 } from 'reka-ui';
-import { cn } from '@/lib/utils';
 
 const props = defineProps({
   value: { type: null, required: true },
   disabled: { type: Boolean, required: false },
   textValue: { type: String, required: false },
   asChild: { type: Boolean, required: false },
-  as: { type: null, required: false },
-  class: { type: null, required: false },
+  as: { type: [String, Object, Function], required: false },
+  class: {
+    type: [Boolean, null, String, Object, Array],
+    required: false,
+    skipCheck: true,
+  },
 });
 
 const delegatedProps = reactiveOmit(props, 'class');
@@ -25,16 +29,20 @@ const forwardedProps = useForwardProps(delegatedProps);
 
 <template>
   <SelectItem
+    data-slot="select-item"
     v-bind="forwardedProps"
     :class="
       cn(
-        'focus:bg-accent focus:text-accent-foreground relative flex w-full cursor-default items-center rounded-sm py-1.5 pr-8 pl-2 text-sm outline-none select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 pointer-coarse:min-h-11',
+        'focus:bg-accent focus:text-accent-foreground not-data-[variant=destructive]:focus:**:text-accent-foreground relative flex w-full cursor-default items-center gap-2 rounded-sm py-1.5 pr-8 pl-2 text-sm outline-hidden select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 pointer-coarse:min-h-11 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*=size-])]:size-4 *:[span]:last:flex *:[span]:last:items-center *:[span]:last:gap-2',
         props.class
       )
     ">
-    <span class="absolute right-2 flex h-3.5 w-3.5 items-center justify-center">
+    <span
+      class="pointer-events-none absolute right-2 flex size-4 items-center justify-center">
       <SelectItemIndicator>
-        <Check class="h-4 w-4" />
+        <slot name="indicator-icon">
+          <CheckIcon class="pointer-events-none" />
+        </slot>
       </SelectItemIndicator>
     </span>
 
