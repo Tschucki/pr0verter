@@ -1,13 +1,19 @@
 <script setup>
-import { cn } from '@/lib/utils';
+import { cn } from 'cn';
 
 const props = defineProps({
-  class: { type: null, required: false },
+  class: {
+    type: [Boolean, null, String, Object, Array],
+    required: false,
+    skipCheck: true,
+  },
 });
 </script>
 
 <template>
-  <div :class="cn('p-6 pt-0', props.class)">
+  <div
+    data-slot="card-content"
+    :class="cn('px-6 group-data-[size=sm]/card:px-4', props.class)">
     <slot />
   </div>
 </template>

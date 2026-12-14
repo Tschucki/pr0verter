@@ -1,10 +1,22 @@
 <script setup>
+import {
+  CircleCheckIcon,
+  InfoIcon,
+  Loader2Icon,
+  OctagonXIcon,
+  TriangleAlertIcon,
+  XIcon,
+} from '@lucide/vue';
+import { reactiveOmit } from '@vueuse/core';
+import { cn } from 'cn';
 import { Toaster as Sonner } from 'vue-sonner';
 
 const props = defineProps({
+  id: { type: String, required: false },
   invert: { type: Boolean, required: false },
   theme: { type: String, required: false },
   position: { type: String, required: false },
+  closeButtonPosition: { type: String, required: false },
   hotkey: { type: Array, required: false },
   richColors: { type: Boolean, required: false },
   expand: { type: Boolean, required: false },
@@ -15,28 +27,51 @@ const props = defineProps({
   toastOptions: { type: Object, required: false },
   class: { type: String, required: false },
   style: { type: Object, required: false },
-  offset: { type: [String, Number], required: false },
+  offset: { type: [Object, String, Number], required: false },
+  mobileOffset: { type: [Object, String, Number], required: false },
   dir: { type: String, required: false },
+  swipeDirections: { type: Array, required: false },
   icons: { type: Object, required: false },
   containerAriaLabel: { type: String, required: false },
-  pauseWhenPageIsHidden: { type: Boolean, required: false },
-  cn: { type: Function, required: false },
 });
+const delegatedProps = reactiveOmit(props, 'class', 'toastOptions');
 </script>
 
 <template>
   <Sonner
-    :toast-options="{
-      classes: {
-        toast:
-          'group toast group-[.toaster]:bg-background group-[.toaster]:text-foreground group-[.toaster]:border-border group-[.toaster]:shadow-lg',
-        description: 'group-[.toast]:text-muted-foreground',
-        actionButton:
-          'group-[.toast]:bg-primary group-[.toast]:text-primary-foreground',
-        cancelButton:
-          'group-[.toast]:bg-muted group-[.toast]:text-muted-foreground',
-      },
+    :class="cn('toaster group', props.class)"
+    :style="{
+      '--normal-bg': 'var(--popover)',
+      '--normal-text': 'var(--popover-foreground)',
+      '--normal-border': 'var(--border)',
+      '--border-radius': 'var(--radius)',
+      '--gray2': 'hsl(var(--popover) / 0.9)',
+      '--gray3': 'var(--border)',
+      '--gray4': 'var(--border)',
+      '--gray5': 'var(--border)',
+      '--gray12': 'var(--popover-foreground)',
     }"
-    class="toaster group"
-    v-bind="props" />
+    :toast-options="props.toastOptions ?? { classes: { toast: 'rounded-2xl' } }"
+    v-bind="delegatedProps">
+    <template #success-icon>
+      <CircleCheckIcon class="size-4" />
+    </template>
+    <template #info-icon>
+      <InfoIcon class="size-4" />
+    </template>
+    <template #warning-icon>
+      <TriangleAlertIcon class="size-4" />
+    </template>
+    <template #error-icon>
+      <OctagonXIcon class="size-4" />
+    </template>
+    <template #loading-icon>
+      <div>
+        <Loader2Icon class="size-4 animate-spin" />
+      </div>
+    </template>
+    <template #close-icon>
+      <XIcon class="size-4" />
+    </template>
+  </Sonner>
 </template>

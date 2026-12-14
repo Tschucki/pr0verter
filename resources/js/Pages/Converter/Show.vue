@@ -15,7 +15,8 @@ import {
   NumberFieldIncrement,
   NumberFieldInput,
 } from '@/components/ui/number-field';
-import { CloudUpload, RotateCcw, Trash2 } from 'lucide-vue-next';
+import { FileVideo, Plus, RotateCcw, Trash2, Upload } from '@lucide/vue';
+import { Card } from '@/components/ui/card';
 import { useForm } from 'vee-validate';
 import { Head, useForm as useInertiaForm } from '@inertiajs/vue3';
 import { toTypedSchema } from '@/lib/zodTypedSchema.js';
@@ -58,6 +59,12 @@ const formatDuration = (seconds) => {
 
 const formatFactor = (factor) =>
   factor.toLocaleString('de-DE', { maximumFractionDigits: 2 });
+
+// Eine Einstellung je Zeile: Text links, Bedienelement rechts (mobil darunter).
+const row =
+  'flex w-full flex-col items-start justify-between gap-4 px-5 py-4 sm:px-6 lg:flex-row lg:items-center';
+const rowText = 'max-w-prose space-y-1';
+const control = 'flex w-full flex-row items-center gap-x-2 lg:w-auto';
 
 const dropZoneRef = ref();
 
@@ -258,37 +265,45 @@ const removeFile = () => {
       content="Der pr0verter ist ein Converter für das pr0gramm. Hier kannst Videos konvertieren." />
   </Head>
   <form class="grid w-full items-start gap-6" @submit.prevent="onSubmit">
-    <h1 class="scroll-m-20 text-4xl font-extrabold tracking-tight lg:text-5xl">
-      Konvertierung
-    </h1>
-    <fieldset class="grid gap-6 rounded-lg border p-4">
-      <legend class="-ml-1 px-1 text-sm font-medium">Datei auswählen</legend>
-      <Tabs class="w-full" default-value="download">
+    <div class="space-y-2">
+      <h1
+        class="text-3xl font-semibold tracking-tight text-balance md:text-4xl">
+        Video konvertieren
+      </h1>
+      <p class="text-muted-foreground text-base text-pretty">
+        Link einfügen oder Datei hochladen, Einstellungen wählen, fertig. Das
+        Ergebnis passt direkt aufs pr0gramm.
+      </p>
+    </div>
+
+    <Card class="gap-0 py-0">
+      <div class="border-b px-5 py-4 sm:px-6">
+        <h2 class="text-base font-semibold tracking-tight">Quelle</h2>
+        <p class="text-muted-foreground mt-1 text-sm">Woher kommt das Video?</p>
+      </div>
+      <Tabs class="w-full gap-4 p-5 sm:p-6" default-value="download">
         <TabsList class="w-full">
-          <TabsTrigger class="download-tab-trigger w-full" value="download">
-            Download</TabsTrigger
-          >
-          <TabsTrigger class="w-full" value="upload">
-            Datei hochladen
+          <TabsTrigger class="download-tab-trigger" value="download">
+            Link
           </TabsTrigger>
+          <TabsTrigger value="upload">Datei hochladen</TabsTrigger>
         </TabsList>
         <TabsContent value="download">
           <FormField v-slot="{ value, handleChange }" name="url">
-            <div class="flex h-60 shrink-0 rounded-md border p-4">
-              <div class="flex w-full flex-col">
-                <div class="space-y-1">
-                  <Label for="url">URL eingeben</Label>
-                  <Input
-                    id="url"
-                    name="url"
-                    :model-value="value"
-                    class="w-full"
-                    @update:model-value="handleChange" />
-                  <p class="text-muted-foreground text-sm">
-                    Kann alles sein. YouTube, einfache Datei oder sonst was
-                  </p>
-                </div>
-              </div>
+            <div class="space-y-2">
+              <Label for="url">URL</Label>
+              <Input
+                id="url"
+                name="url"
+                inputmode="url"
+                autocomplete="url"
+                placeholder="https://…"
+                :model-value="value"
+                class="w-full"
+                @update:model-value="handleChange" />
+              <p class="text-muted-foreground text-sm">
+                Kann alles sein. YouTube, einfache Datei oder sonst was.
+              </p>
             </div>
             <FormMessage class="mt-2" />
           </FormField>
@@ -298,69 +313,62 @@ const removeFile = () => {
             <FormItem
               ref="dropZoneRef"
               :class="{
-                'border-dashed': !isOverDropZone,
-                'border-primary': isOverDropZone,
-                'justify-center': !form.values.file,
+                'border-primary bg-primary/5': isOverDropZone,
+                'border-dashed': !form.values.file,
               }"
-              class="has-[input:focus-visible]:ring-ring relative flex h-60 shrink-0 items-center rounded-md border has-[input:focus-visible]:ring-2">
+              class="has-[input:focus-visible]:ring-ring hover:bg-muted/30 relative flex min-h-56 items-center justify-center rounded-xl border-2 transition-colors has-[input:focus-visible]:ring-3">
               <label
                 :class="{
                   'absolute inset-0': !form.values.file,
                   hidden: form.values.file,
                 }"
-                class="h-full w-full cursor-pointer rounded-md"
+                class="h-full w-full cursor-pointer rounded-xl"
                 for="file-input"></label>
               <div
                 v-show="!form.values.file"
-                class="mx-auto flex max-w-[420px] flex-col items-center justify-center text-center">
-                <CloudUpload class="size-8" aria-hidden="true" />
-                <h3 class="mt-4 text-lg font-semibold">
+                class="pointer-events-none mx-auto flex max-w-[420px] flex-col items-center justify-center px-4 py-8 text-center">
+                <div
+                  class="bg-muted text-muted-foreground flex size-12 items-center justify-center rounded-full">
+                  <Upload class="size-5" aria-hidden="true" />
+                </div>
+                <h3 class="mt-4 text-base font-semibold">
                   {{
                     isOverDropZone
                       ? 'Lass die Maus los'
-                      : 'Datei hochladen oder ablegen'
+                      : 'Datei hierher ziehen oder auswählen'
                   }}
                 </h3>
-                <p class="text-muted-foreground mt-2 mb-4 text-sm">
-                  Datei hier hineinziehen oder anklicken um Datei
-                  hochzuladen.<br />
-                  Upload beginnt erst beim Starten der Konvertierung!
+                <p class="text-muted-foreground mt-1 text-sm">
+                  Der Upload beginnt erst beim Starten der Konvertierung.
                 </p>
               </div>
               <div
                 v-if="form.values.file"
-                class="m-4 flex w-full flex-col justify-between gap-4 self-start rounded-lg border p-4 lg:flex-row lg:items-center">
-                <div class="space-y-0.5">
-                  <FormLabel class="text-base">
-                    Datei für den Upload
-                  </FormLabel>
+                class="flex w-full items-center gap-4 self-stretch p-4">
+                <div
+                  class="bg-primary/10 text-primary flex size-12 shrink-0 items-center justify-center rounded-lg">
+                  <FileVideo class="size-6" aria-hidden="true" />
+                </div>
+                <div class="min-w-0 flex-1 space-y-0.5">
+                  <FormLabel class="sr-only">Datei für den Upload</FormLabel>
+                  <p class="truncate text-sm font-medium">
+                    {{ form.values.file.name }}
+                  </p>
                   <FormDescription>
-                    Die Datei wird beim Starten der Konvertierung hochgeladen.
+                    {{ sizeOfFile(form.values.file).toFixed(2) }} MB · wird beim
+                    Starten hochgeladen
                   </FormDescription>
                   <FormMessage />
                 </div>
-                <div>
-                  <div
-                    class="flex w-full flex-row items-start gap-x-4 lg:items-center">
-                    {{ form.values.file.name }}
-                  </div>
-                  <div
-                    class="flex w-full flex-row items-start gap-x-4 lg:items-center">
-                    <span class="text-muted-foreground"
-                      >{{ sizeOfFile(form.values.file).toFixed(2) }} MB</span
-                    >
-                  </div>
-                </div>
-                <div>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    aria-label="Datei entfernen"
-                    @click="removeFile">
-                    <Trash2 class="size-5!" aria-hidden="true" />
-                  </Button>
-                </div>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  class="text-muted-foreground hover:text-foreground"
+                  aria-label="Datei entfernen"
+                  @click="removeFile">
+                  <Trash2 aria-hidden="true" />
+                </Button>
               </div>
               <FormControl>
                 <Input
@@ -376,181 +384,197 @@ const removeFile = () => {
           </FormField>
         </TabsContent>
       </Tabs>
-    </fieldset>
-    <fieldset class="grid gap-6 rounded-lg border p-4">
-      <legend class="-ml-1 px-1 text-sm font-medium">Einstellungen</legend>
-      <FormField v-slot="{ value, handleChange }" name="rawDownload">
-        <label class="cursor-pointer" for="rawDownload">
-          <FormItem
-            class="flex w-full flex-col items-start justify-between gap-4 rounded-lg border p-4 lg:flex-row lg:items-center">
-            <div class="space-y-0.5">
-              <FormLabel class="text-base">Rohdatei herunterladen</FormLabel>
-              <FormDescription>
-                Lädt die Datei unverändert herunter. Keine Konvertierung, keine
-                pr0gramm-Anpassungen und keine Größenbegrenzung.<br />
-                Alle weiteren Einstellungen entfallen.
-              </FormDescription>
-              <FormMessage />
-            </div>
-            <FormControl>
-              <Switch
-                id="rawDownload"
-                :checked="value"
-                @update:checked="handleChange" />
-            </FormControl>
-          </FormItem>
-        </label>
-      </FormField>
-      <div v-show="form.values.rawDownload === false" class="grid gap-6">
-        <FormField v-slot="{ value, handleChange }" name="audio_only">
-          <label class="cursor-pointer" for="audio_only">
-            <FormItem
-              class="flex w-full flex-col items-start justify-between gap-4 rounded-lg border p-4 lg:flex-row lg:items-center">
-              <div class="space-y-0.5">
-                <FormLabel class="text-base">Nur Audio</FormLabel>
+    </Card>
+
+    <Card class="gap-0 py-0">
+      <div class="border-b px-5 py-4 sm:px-6">
+        <h2 class="text-base font-semibold tracking-tight">Ausgabe</h2>
+        <p class="text-muted-foreground mt-1 text-sm">
+          Format, Ton und Dateigröße.
+        </p>
+      </div>
+      <div>
+        <FormField v-slot="{ value, handleChange }" name="rawDownload">
+          <label class="block cursor-pointer" for="rawDownload">
+            <FormItem :class="row">
+              <div :class="rowText">
+                <FormLabel>Rohdatei herunterladen</FormLabel>
                 <FormDescription>
-                  Lädt nur die Audiospur des Videos als MP3-Datei herunter.<br />
-                  Ideal für Musik oder Podcasts ohne unnötige Videodaten.
+                  Lädt die Datei unverändert herunter. Keine Konvertierung,
+                  keine pr0gramm-Anpassungen und keine Größenbegrenzung. Alle
+                  weiteren Einstellungen entfallen.
                 </FormDescription>
                 <FormMessage />
               </div>
               <FormControl>
                 <Switch
-                  id="audio_only"
-                  :checked="value"
-                  @update:checked="handleChange" />
+                  id="rawDownload"
+                  :model-value="value"
+                  @update:model-value="handleChange" />
               </FormControl>
             </FormItem>
           </label>
         </FormField>
-        <FormField
-          v-if="form.values.audio_only === false"
-          v-slot="{ value, handleChange }"
-          name="audio">
-          <label class="cursor-pointer" for="audio">
-            <FormItem
-              class="flex w-full flex-col items-start justify-between gap-4 rounded-lg border p-4 lg:flex-row lg:items-center">
-              <div class="space-y-0.5">
-                <FormLabel class="text-base"> Audio</FormLabel>
-                <FormDescription> Audiospur beibehalten</FormDescription>
-                <FormMessage />
-              </div>
-              <FormControl>
-                <Switch
-                  id="audio"
-                  :checked="value"
-                  @update:checked="handleChange" />
-              </FormControl>
-            </FormItem>
-          </label>
-        </FormField>
-        <FormField
-          v-if="form.values.audio === true && form.values.audio_only === false"
-          v-slot="{ value, handleChange }"
-          name="audioQuality">
-          <Label for="audioQuality">
-            <FormItem
-              class="flex w-full flex-col items-start justify-between gap-4 rounded-lg border p-4 lg:flex-row lg:items-center">
-              <div class="space-y-0.5">
-                <FormLabel class="text-base"> Audio Qualität</FormLabel>
-                <FormDescription> Qualität der Audiospur</FormDescription>
-                <FormMessage />
-              </div>
-              <FormControl>
-                <div
-                  class="flex w-full flex-row items-center gap-x-4 lg:w-auto">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    class="text-muted-foreground hover:text-foreground"
-                    aria-label="Audioqualität auf 100 % zurücksetzen"
-                    @click="resetAudioQuality">
-                    <RotateCcw aria-hidden="true" />
-                  </Button>
-                  <NumberField
-                    id="audioQuality"
-                    class="w-full lg:w-auto"
-                    :default-value="1.0"
-                    :format-options="{
-                      style: 'percent',
-                    }"
-                    :max="1.0"
-                    :min="0.01"
-                    :model-value="value"
-                    :step="0.01"
-                    @update:model-value="handleChange">
-                    <NumberFieldContent>
-                      <NumberFieldDecrement />
-                      <NumberFieldInput />
-                      <NumberFieldIncrement />
-                    </NumberFieldContent>
-                  </NumberField>
+        <div
+          v-show="form.values.rawDownload === false"
+          class="divide-y border-t">
+          <FormField v-slot="{ value, handleChange }" name="audio_only">
+            <label class="block cursor-pointer" for="audio_only">
+              <FormItem :class="row">
+                <div :class="rowText">
+                  <FormLabel>Nur Audio</FormLabel>
+                  <FormDescription>
+                    Lädt nur die Audiospur als MP3-Datei herunter. Ideal für
+                    Musik oder Podcasts ohne unnötige Videodaten.
+                  </FormDescription>
+                  <FormMessage />
                 </div>
-              </FormControl>
-            </FormItem>
-          </Label>
-        </FormField>
-        <FormField
-          v-if="form.values.audio_only === false"
-          v-slot="{ value, handleChange }"
-          name="maxSize">
-          <Label for="maxSize">
-            <FormItem
-              class="flex w-full flex-col items-start justify-between gap-4 rounded-lg border p-4 lg:flex-row lg:items-center">
-              <div class="space-y-0.5">
-                <FormLabel class="text-base">
-                  Gewünschte Maximalgröße</FormLabel
-                >
-                <FormDescription>
-                  Wie viel MB soll die Datei maximal haben?
-                </FormDescription>
-                <FormMessage />
-              </div>
-              <FormControl>
-                <div
-                  class="flex w-full flex-row items-center gap-x-4 lg:w-auto">
-                  <NumberField
-                    id="maxSize"
-                    class="w-full"
-                    :default-value="2000"
-                    :max="2000"
+                <FormControl>
+                  <Switch
+                    id="audio_only"
                     :model-value="value"
-                    :step="1"
-                    locale="de-DE"
-                    @update:model-value="handleChange">
-                    <NumberFieldContent>
-                      <NumberFieldInput />
-                    </NumberFieldContent>
-                  </NumberField>
+                    @update:model-value="handleChange" />
+                </FormControl>
+              </FormItem>
+            </label>
+          </FormField>
+          <FormField
+            v-if="form.values.audio_only === false"
+            v-slot="{ value, handleChange }"
+            name="audio">
+            <label class="block cursor-pointer" for="audio">
+              <FormItem :class="row">
+                <div :class="rowText">
+                  <FormLabel>Audio</FormLabel>
+                  <FormDescription> Audiospur beibehalten. </FormDescription>
+                  <FormMessage />
                 </div>
-              </FormControl>
-            </FormItem>
-          </Label>
-        </FormField>
+                <FormControl>
+                  <Switch
+                    id="audio"
+                    :model-value="value"
+                    @update:model-value="handleChange" />
+                </FormControl>
+              </FormItem>
+            </label>
+          </FormField>
+          <FormField
+            v-if="
+              form.values.audio === true && form.values.audio_only === false
+            "
+            v-slot="{ value, handleChange }"
+            name="audioQuality">
+            <label class="block" for="audioQuality">
+              <FormItem :class="row">
+                <div :class="rowText">
+                  <FormLabel>Audioqualität</FormLabel>
+                  <FormDescription> Qualität der Audiospur. </FormDescription>
+                  <FormMessage />
+                </div>
+                <FormControl>
+                  <div :class="control">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      class="text-muted-foreground hover:text-foreground"
+                      aria-label="Audioqualität auf 100 % zurücksetzen"
+                      @click="resetAudioQuality">
+                      <RotateCcw aria-hidden="true" />
+                    </Button>
+                    <NumberField
+                      id="audioQuality"
+                      class="w-full lg:w-40"
+                      :default-value="1.0"
+                      :format-options="{
+                        style: 'percent',
+                      }"
+                      :max="1.0"
+                      :min="0.01"
+                      :model-value="value"
+                      :step="0.01"
+                      @update:model-value="handleChange">
+                      <NumberFieldContent>
+                        <NumberFieldDecrement />
+                        <NumberFieldInput />
+                        <NumberFieldIncrement />
+                      </NumberFieldContent>
+                    </NumberField>
+                  </div>
+                </FormControl>
+              </FormItem>
+            </label>
+          </FormField>
+          <FormField
+            v-if="form.values.audio_only === false"
+            v-slot="{ value, handleChange }"
+            name="maxSize">
+            <label class="block" for="maxSize">
+              <FormItem :class="row">
+                <div :class="rowText">
+                  <FormLabel>Maximale Dateigröße</FormLabel>
+                  <FormDescription>
+                    Wie viel MB soll die Datei höchstens haben?
+                  </FormDescription>
+                  <FormMessage />
+                </div>
+                <FormControl>
+                  <div :class="control">
+                    <NumberField
+                      id="maxSize"
+                      class="w-full lg:w-40"
+                      :default-value="2000"
+                      :max="2000"
+                      :model-value="value"
+                      :step="1"
+                      locale="de-DE"
+                      @update:model-value="handleChange">
+                      <NumberFieldContent>
+                        <NumberFieldInput />
+                      </NumberFieldContent>
+                    </NumberField>
+                    <span class="text-muted-foreground text-sm">MB</span>
+                  </div>
+                </FormControl>
+              </FormItem>
+            </label>
+          </FormField>
+        </div>
+      </div>
+    </Card>
+
+    <Card
+      v-show="
+        form.values.rawDownload === false && form.values.audio_only === false
+      "
+      class="gap-0 py-0">
+      <div class="border-b px-5 py-4 sm:px-6">
+        <h2 class="text-base font-semibold tracking-tight">Bild</h2>
+        <p class="text-muted-foreground mt-1 text-sm">
+          Zuschnitt, Wasserzeichen und Untertitel.
+        </p>
+      </div>
+      <div class="divide-y">
         <FormField
           v-if="form.values.audio_only === false"
           v-slot="{ value, handleChange }"
           name="autoCrop">
-          <label class="cursor-pointer" for="autoCrop">
-            <FormItem
-              class="flex w-full flex-col items-start justify-between gap-4 rounded-lg border p-4 lg:flex-row lg:items-center">
-              <div class="space-y-0.5">
-                <FormLabel class="text-base">
-                  Automatisches Zuschneiden
-                </FormLabel>
+          <label class="block cursor-pointer" for="autoCrop">
+            <FormItem :class="row">
+              <div :class="rowText">
+                <FormLabel>Automatisch zuschneiden</FormLabel>
                 <FormDescription>
                   Cropt deinen Unrat automatisch. Nutzt Bewegungsvektoren des
-                  Decoders um den Videobereich zu erkennen.<br />
-                  Dauert einen Moment länger und ist nicht immer perfekt.
+                  Decoders, um den Videobereich zu erkennen. Dauert etwas länger
+                  und ist nicht immer perfekt.
                 </FormDescription>
                 <FormMessage />
               </div>
               <FormControl>
                 <Switch
                   id="autoCrop"
-                  :checked="value"
-                  @update:checked="handleChange" />
+                  :model-value="value"
+                  @update:model-value="handleChange" />
               </FormControl>
             </FormItem>
           </label>
@@ -559,22 +583,21 @@ const removeFile = () => {
           v-if="form.values.audio_only === false"
           v-slot="{ value, handleChange }"
           name="watermark">
-          <label class="cursor-pointer" for="watermark">
-            <FormItem
-              class="flex w-full flex-col items-start justify-between gap-4 rounded-lg border p-4 lg:flex-row lg:items-center">
-              <div class="space-y-0.5">
-                <FormLabel class="text-base"> Wasserzeichen</FormLabel>
+          <label class="block cursor-pointer" for="watermark">
+            <FormItem :class="row">
+              <div :class="rowText">
+                <FormLabel>Wasserzeichen</FormLabel>
                 <FormDescription>
-                  Fügt dem Video ein pr0gramm Wasserzeichen hinzu.<br />
-                  50 Pixel in der unteren rechten Ecke.
+                  Fügt ein pr0gramm-Wasserzeichen hinzu, 50 Pixel in der unteren
+                  rechten Ecke.
                 </FormDescription>
                 <FormMessage />
               </div>
               <FormControl>
                 <Switch
                   id="watermark"
-                  :checked="value"
-                  @update:checked="handleChange" />
+                  :model-value="value"
+                  @update:model-value="handleChange" />
               </FormControl>
             </FormItem>
           </label>
@@ -583,22 +606,19 @@ const removeFile = () => {
           v-if="form.values.audio_only === false"
           v-slot="{ value, handleChange }"
           name="subtitleMode">
-          <Label for="subtitleMode">
-            <FormItem
-              class="flex w-full flex-col items-start justify-between gap-4 rounded-lg border p-4 lg:flex-row lg:items-center">
-              <div class="space-y-0.5">
-                <FormLabel class="text-base"> Untertitel</FormLabel>
+          <label class="block" for="subtitleMode">
+            <FormItem :class="row">
+              <div :class="rowText">
+                <FormLabel>Untertitel</FormLabel>
                 <FormDescription>
                   Holt verfügbare Untertitel (Deutsch oder Englisch) von der
-                  Quelle.<br />
-                  „Zuschaltbar" lässt sich im Player ein- und ausblenden.<br />
-                  „Immer sichtbar" bleibt fest im Bild.
+                  Quelle. „Zuschaltbar“ lässt sich im Player ein- und
+                  ausblenden, „Immer sichtbar“ bleibt fest im Bild.
                 </FormDescription>
                 <FormMessage />
               </div>
               <FormControl>
-                <div
-                  class="flex w-full flex-row items-center gap-x-4 lg:w-auto">
+                <div :class="control">
                   <Select
                     :model-value="value"
                     @update:model-value="handleChange">
@@ -614,91 +634,96 @@ const removeFile = () => {
                 </div>
               </FormControl>
             </FormItem>
-          </Label>
+          </label>
         </FormField>
+      </div>
+    </Card>
+
+    <Card
+      v-show="
+        form.values.rawDownload === false && form.values.audio_only === false
+      "
+      class="gap-0 py-0">
+      <div class="border-b px-5 py-4 sm:px-6">
+        <h2 class="text-base font-semibold tracking-tight">Schnitt & Tempo</h2>
+        <p class="text-muted-foreground mt-1 text-sm">
+          Nur einen Teil behalten oder die Geschwindigkeit ändern.
+        </p>
+      </div>
+      <div class="divide-y">
         <FormField
           v-if="form.values.audio_only === false"
           v-slot="{ value, handleChange }"
           name="trimStart">
-          <Label for="trimStart">
-            <FormItem
-              class="flex w-full flex-col items-start justify-between gap-4 rounded-lg border p-4 lg:flex-row lg:items-center">
-              <div class="space-y-0.5">
-                <FormLabel class="text-base"> Startzeitpunkt</FormLabel>
+          <label class="block" for="trimStart">
+            <FormItem :class="row">
+              <div :class="rowText">
+                <FormLabel>Startzeitpunkt</FormLabel>
                 <FormDescription>
-                  Leer lassen, um von Anfang an zu konvertieren.<br />
-                  Angabe in Sekunden oder Doppelpunktschreibweise (HH:MM:SS).<br />
-                  Bsp.: 111 ≙ 1:51 ≙ 0:01:51
+                  Leer lassen, um von Anfang an zu konvertieren. In Sekunden
+                  oder als HH:MM:SS, z. B. 111 ≙ 1:51 ≙ 0:01:51.
                 </FormDescription>
                 <FormMessage />
               </div>
               <FormControl>
-                <div
-                  class="flex w-full flex-row items-center gap-x-4 lg:w-auto">
+                <div :class="control">
                   <Input
                     id="trimStart"
-                    class="w-full"
+                    class="w-full lg:w-40"
                     :disabled="inertiaForm.segments.length > 0"
                     :model-value="value"
                     @update:model-value="handleChange" />
                 </div>
               </FormControl>
             </FormItem>
-          </Label>
+          </label>
         </FormField>
         <FormField
           v-if="form.values.audio_only === false"
           v-slot="{ value, handleChange }"
           name="trimEnd">
-          <Label for="trimEnd">
-            <FormItem
-              class="flex w-full flex-col items-start justify-between gap-4 rounded-lg border p-4 lg:flex-row lg:items-center">
-              <div class="space-y-0.5">
-                <FormLabel class="text-base"> Endzeitpunkt</FormLabel>
+          <label class="block" for="trimEnd">
+            <FormItem :class="row">
+              <div :class="rowText">
+                <FormLabel>Endzeitpunkt</FormLabel>
                 <FormDescription>
-                  Leer lassen, um bis zum Ende zu konvertieren.<br />
-                  Angabe in Sekunden oder Doppelpunktschreibweise (HH:MM:SS).<br />
-                  Bsp.: 111 ≙ 1:51 ≙ 0:01:51
+                  Leer lassen, um bis zum Ende zu konvertieren. In Sekunden oder
+                  als HH:MM:SS, z. B. 111 ≙ 1:51 ≙ 0:01:51.
                 </FormDescription>
                 <FormMessage />
               </div>
               <FormControl>
-                <div
-                  class="flex w-full flex-row items-center gap-x-4 lg:w-auto">
+                <div :class="control">
                   <Input
                     id="trimEnd"
-                    class="w-full"
+                    class="w-full lg:w-40"
                     :disabled="inertiaForm.segments.length > 0"
                     :model-value="value"
                     @update:model-value="handleChange" />
                 </div>
               </FormControl>
             </FormItem>
-          </Label>
+          </label>
         </FormField>
         <FormField
           v-if="form.values.audio_only === false"
           v-slot="{ value, handleChange }"
           name="speedMode">
-          <Label for="speedMode">
-            <FormItem
-              class="flex w-full flex-col items-start justify-between gap-4 rounded-lg border p-4 lg:flex-row lg:items-center">
-              <div class="space-y-0.5">
-                <FormLabel class="text-base">
-                  Wiedergabegeschwindigkeit
-                </FormLabel>
+          <label class="block" for="speedMode">
+            <FormItem :class="row">
+              <div :class="rowText">
+                <FormLabel>Wiedergabegeschwindigkeit</FormLabel>
                 <FormDescription>
                   „An Zieldauer anpassen“ beschleunigt längere Videos so, dass
                   sie genau hineinpassen. Gezählt wird nur der Teil zwischen
-                  Start- und Endzeitpunkt bzw. die Segmente.<br />
-                  Kürzere Videos bleiben unverändert, höchstens
+                  Start- und Endzeitpunkt bzw. die Segmente. Kürzere Videos
+                  bleiben unverändert, höchstens
                   {{ formatFactor(playbackSpeed.max) }}-fach.
                 </FormDescription>
                 <FormMessage />
               </div>
               <FormControl>
-                <div
-                  class="flex w-full flex-row items-center gap-x-4 lg:w-auto">
+                <div :class="control">
                   <Select
                     :model-value="value"
                     @update:model-value="handleChange">
@@ -714,7 +739,7 @@ const removeFile = () => {
                 </div>
               </FormControl>
             </FormItem>
-          </Label>
+          </label>
         </FormField>
         <FormField
           v-if="
@@ -722,31 +747,28 @@ const removeFile = () => {
           "
           v-slot="{ value, handleChange }"
           name="targetDuration">
-          <Label for="targetDuration">
-            <FormItem
-              class="flex w-full flex-col items-start justify-between gap-4 rounded-lg border p-4 lg:flex-row lg:items-center">
-              <div class="space-y-0.5">
-                <FormLabel class="text-base">Zieldauer</FormLabel>
+          <label class="block" for="targetDuration">
+            <FormItem :class="row">
+              <div :class="rowText">
+                <FormLabel>Zieldauer</FormLabel>
                 <FormDescription>
                   So lang soll das Video höchstens werden, maximal
-                  {{ maxDurationLabel }}.<br />
-                  Angabe in Sekunden oder Doppelpunktschreibweise (M:SS).<br />
-                  Bsp.: 300 ≙ 5:00
+                  {{ maxDurationLabel }}. In Sekunden oder als M:SS, z. B. 300 ≙
+                  5:00.
                 </FormDescription>
                 <FormMessage />
               </div>
               <FormControl>
-                <div
-                  class="flex w-full flex-row items-center gap-x-4 lg:w-auto">
+                <div :class="control">
                   <Input
                     id="targetDuration"
-                    class="w-full"
+                    class="w-full lg:w-40"
                     :model-value="value"
                     @update:model-value="handleChange" />
                 </div>
               </FormControl>
             </FormItem>
-          </Label>
+          </label>
         </FormField>
         <FormField
           v-if="
@@ -755,22 +777,21 @@ const removeFile = () => {
           "
           v-slot="{ value, handleChange }"
           name="playbackSpeed">
-          <Label for="playbackSpeed">
-            <FormItem
-              class="flex w-full flex-col items-start justify-between gap-4 rounded-lg border p-4 lg:flex-row lg:items-center">
-              <div class="space-y-0.5">
-                <FormLabel class="text-base">Geschwindigkeitsfaktor</FormLabel>
+          <label class="block" for="playbackSpeed">
+            <FormItem :class="row">
+              <div :class="rowText">
+                <FormLabel>Geschwindigkeitsfaktor</FormLabel>
                 <FormDescription>
-                  1 ist normal, 2 doppelt so schnell, 0,5 halb so schnell.<br />
-                  Erlaubt: {{ formatFactor(playbackSpeed.min) }} bis
+                  1 ist normal, 2 doppelt so schnell, 0,5 halb so schnell.
+                  Erlaubt:
+                  {{ formatFactor(playbackSpeed.min) }} bis
                   {{ formatFactor(playbackSpeed.max) }}. Der Ton wird ohne
                   Mickymaus-Effekt angepasst.
                 </FormDescription>
                 <FormMessage />
               </div>
               <FormControl>
-                <div
-                  class="flex w-full flex-row items-center gap-x-4 lg:w-auto">
+                <div :class="control">
                   <Button
                     type="button"
                     variant="ghost"
@@ -782,7 +803,7 @@ const removeFile = () => {
                   </Button>
                   <NumberField
                     id="playbackSpeed"
-                    class="w-full lg:w-auto"
+                    class="w-full lg:w-40"
                     :default-value="1.0"
                     :format-options="{
                       minimumFractionDigits: 1,
@@ -803,18 +824,17 @@ const removeFile = () => {
                 </div>
               </FormControl>
             </FormItem>
-          </Label>
+          </label>
         </FormField>
         <FormField v-if="form.values.audio_only === false" name="segments">
-          <FormItem
-            class="flex flex-col items-start justify-between space-y-4 rounded-lg border p-4">
+          <FormItem class="gap-4 px-5 py-4 sm:px-6">
             <div
               class="flex w-full flex-col items-start justify-between gap-4 lg:flex-row lg:items-center">
-              <div class="space-y-0.5">
-                <FormLabel class="text-base">Video-Segmente</FormLabel>
+              <div :class="rowText">
+                <FormLabel>Video-Segmente</FormLabel>
                 <FormDescription>
                   Definiere Abschnitte des Videos, die du behalten möchtest.
-                  Aktuell noch in Entwicklung und noch nicht wirklich stabil.
+                  Noch in Entwicklung und nicht wirklich stabil.
                 </FormDescription>
               </div>
               <Button
@@ -822,6 +842,7 @@ const removeFile = () => {
                 type="button"
                 variant="outline"
                 @click="inertiaForm.segments.push({ start: 0, duration: 0 })">
+                <Plus aria-hidden="true" />
                 Segment hinzufügen
               </Button>
             </div>
@@ -829,21 +850,21 @@ const removeFile = () => {
             <div
               v-for="(segment, index) in inertiaForm.segments"
               :key="index"
-              class="mb-4 w-full rounded-lg border p-4">
-              <div
-                class="flex flex-col items-start justify-between gap-4 lg:flex-row lg:items-center">
-                <div class="text-base font-medium">Segment {{ index + 1 }}</div>
+              class="bg-muted/40 w-full rounded-lg border p-4">
+              <div class="flex items-center justify-between gap-4">
+                <p class="text-sm font-medium">Segment {{ index + 1 }}</p>
                 <Button
-                  class="w-full lg:w-auto"
                   type="button"
-                  variant="destructive"
-                  size="sm"
+                  variant="ghost"
+                  size="icon-sm"
+                  class="text-muted-foreground hover:text-destructive"
+                  :aria-label="`Segment ${index + 1} entfernen`"
                   @click="inertiaForm.segments.splice(index, 1)">
-                  Entfernen
+                  <Trash2 aria-hidden="true" />
                 </Button>
               </div>
 
-              <div class="mt-4 grid w-full grid-cols-1 gap-4 md:grid-cols-2">
+              <div class="mt-3 grid w-full grid-cols-1 gap-4 md:grid-cols-2">
                 <div class="flex flex-col gap-2">
                   <Label :for="`segment-${index}-start`"
                     >Start (Sekunden)</Label
@@ -884,7 +905,18 @@ const removeFile = () => {
           </FormItem>
         </FormField>
       </div>
-      <p class="text-muted-foreground text-sm">
+    </Card>
+
+    <div class="space-y-4">
+      <Button
+        id="startConversionButton"
+        type="submit"
+        size="lg"
+        class="h-11 w-full text-base"
+        :disabled="inertiaForm.processing">
+        Konvertieren
+      </Button>
+      <p class="text-muted-foreground text-center text-sm text-pretty">
         Alle Daten werden zum Ende der Session nach 2 Stunden vom Server
         gelöscht. Metadaten werden anonymisiert für die Statistik gespeichert.
         Bei Problemen oder Fragen schreib mir auf pr0gramm:
@@ -896,9 +928,6 @@ const removeFile = () => {
           >PimmelmannJones</a
         >.
       </p>
-    </fieldset>
-    <Button id="startConversionButton" type="submit">Konvertieren</Button>
+    </div>
   </form>
 </template>
-
-<style scoped></style>

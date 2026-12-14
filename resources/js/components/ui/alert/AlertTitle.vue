@@ -1,13 +1,24 @@
 <script setup>
-import { cn } from '@/lib/utils';
+import { cn } from 'cn';
 
 const props = defineProps({
-  class: { type: null, required: false },
+  class: {
+    type: [Boolean, null, String, Object, Array],
+    required: false,
+    skipCheck: true,
+  },
 });
 </script>
 
 <template>
-  <p :class="cn('mb-1 leading-none font-semibold tracking-tight', props.class)">
+  <div
+    data-slot="alert-title"
+    :class="
+      cn(
+        'cn-font-heading [&_a]:hover:text-foreground font-medium group-has-[>svg]/alert:col-start-2 [&_a]:underline [&_a]:underline-offset-3',
+        props.class
+      )
+    ">
     <slot />
-  </p>
+  </div>
 </template>

@@ -1,9 +1,13 @@
 <script setup>
-import { cn } from '@/lib/utils';
+import { cn } from 'cn';
 import { useFormField } from './useFormField';
 
 const props = defineProps({
-  class: { type: null, required: false },
+  class: {
+    type: [Boolean, null, String, Object, Array],
+    required: false,
+    skipCheck: true,
+  },
 });
 
 const { formDescriptionId } = useFormField();
@@ -12,6 +16,7 @@ const { formDescriptionId } = useFormField();
 <template>
   <p
     :id="formDescriptionId"
+    data-slot="form-description"
     :class="cn('text-muted-foreground text-sm', props.class)">
     <slot />
   </p>

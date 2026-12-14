@@ -1,33 +1,32 @@
 <script setup>
-import { cn } from '@/lib/utils';
-import { StepperTrigger, useForwardProps } from 'radix-vue';
-
-import { computed } from 'vue';
+import { reactiveOmit } from '@vueuse/core';
+import { cn } from 'cn';
+import { StepperTrigger, useForwardProps } from 'reka-ui';
 
 const props = defineProps({
   asChild: { type: Boolean, required: false },
-  as: { type: null, required: false },
-  class: { type: null, required: false },
+  as: { type: [String, Object, Function], required: false },
+  class: {
+    type: [Boolean, null, String, Object, Array],
+    required: false,
+    skipCheck: true,
+  },
 });
 
-const delegatedProps = computed(() => {
-  const { class: _, ...delegated } = props;
-
-  return delegated;
-});
+const delegatedProps = reactiveOmit(props, 'class');
 
 const forwarded = useForwardProps(delegatedProps);
 </script>
 
 <template>
   <StepperTrigger
+    v-bind="forwarded"
     :class="
       cn(
-        'flex flex-col items-center gap-2 rounded-md p-2 text-center',
+        'flex flex-col items-center gap-1 rounded-md p-1 text-center',
         props.class
       )
-    "
-    v-bind="forwarded">
+    ">
     <slot />
   </StepperTrigger>
 </template>

@@ -1,28 +1,27 @@
 <script setup>
-import { cn } from '@/lib/utils';
-import { StepperTitle, useForwardProps } from 'radix-vue';
-
-import { computed } from 'vue';
+import { reactiveOmit } from '@vueuse/core';
+import { cn } from 'cn';
+import { StepperTitle, useForwardProps } from 'reka-ui';
 
 const props = defineProps({
   asChild: { type: Boolean, required: false },
-  as: { type: null, required: false },
-  class: { type: null, required: false },
+  as: { type: [String, Object, Function], required: false },
+  class: {
+    type: [Boolean, null, String, Object, Array],
+    required: false,
+    skipCheck: true,
+  },
 });
 
-const delegatedProps = computed(() => {
-  const { class: _, ...delegated } = props;
-
-  return delegated;
-});
+const delegatedProps = reactiveOmit(props, 'class');
 
 const forwarded = useForwardProps(delegatedProps);
 </script>
 
 <template>
   <StepperTitle
-    :class="cn('text-md font-semibold whitespace-nowrap', props.class)"
-    v-bind="forwarded">
+    v-bind="forwarded"
+    :class="cn('text-md font-semibold whitespace-nowrap', props.class)">
     <slot />
   </StepperTitle>
 </template>

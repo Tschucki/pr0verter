@@ -1,7 +1,7 @@
 <script setup>
-import { cn } from '@/lib/utils';
-import { NavigationMenuRoot, useForwardPropsEmits } from 'radix-vue';
-import { computed } from 'vue';
+import { reactiveOmit } from '@vueuse/core';
+import { cn } from 'cn';
+import { NavigationMenuRoot, useForwardPropsEmits } from 'reka-ui';
 import NavigationMenuViewport from './NavigationMenuViewport.vue';
 
 const props = defineProps({
@@ -13,32 +13,36 @@ const props = defineProps({
   skipDelayDuration: { type: Number, required: false },
   disableClickTrigger: { type: Boolean, required: false },
   disableHoverTrigger: { type: Boolean, required: false },
+  disablePointerLeaveClose: { type: Boolean, required: false },
+  unmountOnHide: { type: Boolean, required: false },
   asChild: { type: Boolean, required: false },
-  as: { type: null, required: false },
-  class: { type: null, required: false },
+  as: { type: [String, Object, Function], required: false },
+  class: {
+    type: [Boolean, null, String, Object, Array],
+    required: false,
+    skipCheck: true,
+  },
+  viewport: { type: Boolean, required: false, default: true },
 });
-
 const emits = defineEmits(['update:modelValue']);
 
-const delegatedProps = computed(() => {
-  const { class: _, ...delegated } = props;
-
-  return delegated;
-});
-
+const delegatedProps = reactiveOmit(props, 'class', 'viewport');
 const forwarded = useForwardPropsEmits(delegatedProps, emits);
 </script>
 
 <template>
   <NavigationMenuRoot
+    v-slot="slotProps"
+    data-slot="navigation-menu"
+    :data-viewport="viewport"
+    v-bind="forwarded"
     :class="
       cn(
-        'relative z-10 flex max-w-max flex-1 items-center justify-center',
+        'group/navigation-menu relative flex max-w-max flex-1 items-center justify-center',
         props.class
       )
-    "
-    v-bind="forwarded">
-    <slot />
-    <NavigationMenuViewport />
+    ">
+    <slot v-bind="slotProps" />
+    <NavigationMenuViewport v-if="viewport" />
   </NavigationMenuRoot>
 </template>

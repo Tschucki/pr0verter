@@ -6,14 +6,13 @@ import {
   NavigationMenuList,
   navigationMenuTriggerStyle,
 } from '@/components/ui/navigation-menu';
-import { Bars3Icon, XMarkIcon } from '@heroicons/vue/24/solid/index.js';
 import { Toaster } from '@/components/ui/sonner';
 import { toast } from 'vue-sonner';
 import { Link, router, usePage } from '@inertiajs/vue3';
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import pr0verterLogo from '../../assets/pr0verter.png';
 import { Button } from '@/components/ui/button/index.js';
-import { GithubIcon, Sparkles, X } from 'lucide-vue-next';
+import { Menu, Sparkles, X } from '@lucide/vue';
 import {
   Alert,
   AlertDescription,
@@ -33,14 +32,26 @@ const navItems = [
 ];
 const discordPath =
   'M13.545 2.907a13.2 13.2 0 0 0-3.257-1.011.05.05 0 0 0-.052.025c-.141.25-.297.577-.406.833a12.2 12.2 0 0 0-3.658 0 8 8 0 0 0-.412-.833.05.05 0 0 0-.052-.025c-1.125.194-2.22.534-3.257 1.011a.04.04 0 0 0-.021.018C.356 6.024-.213 9.047.066 12.032q.003.022.021.037a13.3 13.3 0 0 0 3.995 2.02.05.05 0 0 0 .056-.019q.463-.63.818-1.329a.05.05 0 0 0-.01-.059l-.018-.011a9 9 0 0 1-1.248-.595.05.05 0 0 1-.02-.066l.015-.019q.127-.095.248-.195a.05.05 0 0 1 .051-.007c2.619 1.196 5.454 1.196 8.041 0a.05.05 0 0 1 .053.007q.121.1.248.195a.05.05 0 0 1-.004.085 8 8 0 0 1-1.249.594.05.05 0 0 0-.03.03.05.05 0 0 0 .003.041c.24.465.515.909.817 1.329a.05.05 0 0 0 .056.019 13.2 13.2 0 0 0 4.001-2.02.05.05 0 0 0 .021-.037c.334-3.451-.559-6.449-2.366-9.106a.03.03 0 0 0-.02-.019m-8.198 7.307c-.789 0-1.438-.724-1.438-1.612s.637-1.613 1.438-1.613c.807 0 1.45.73 1.438 1.613 0 .888-.637 1.612-1.438 1.612m5.316 0c-.788 0-1.438-.724-1.438-1.612s.637-1.613 1.438-1.613c.807 0 1.451.73 1.438 1.613 0 .888-.631 1.612-1.438 1.612';
+const githubPath =
+  'M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8';
 const externalItems = [
-  { label: 'GitHub', href: 'https://github.com/Tschucki/pr0verter' },
-  { label: 'Discord', href: 'https://discord.gg/gubnTf4mMK' },
+  {
+    label: 'GitHub',
+    href: 'https://github.com/Tschucki/pr0verter',
+    path: githubPath,
+  },
+  {
+    label: 'Discord',
+    href: 'https://discord.gg/gubnTf4mMK',
+    path: discordPath,
+  },
 ];
 // page.url macht die Prüfung reaktiv, der Layout-Rahmen bleibt beim
 // Seitenwechsel stehen.
 // eslint-disable-next-line no-undef
 const isCurrent = (name) => Boolean(page.url) && route().current(name);
+const navLinkClass =
+  'text-muted-foreground hover:text-foreground aria-[current=page]:bg-muted aria-[current=page]:text-foreground';
 
 const ALERT_DISMISS_KEY = 'pr0verter.dismissedAlerts';
 const releaseNotes = [
@@ -152,34 +163,82 @@ const logout = async () => {
 </script>
 
 <template>
-  <header class="mx-auto max-w-4xl px-4">
-    <NavigationMenu
-      class="flex max-w-4xl gap-4 py-4 md:items-center md:justify-between">
-      <Link
-        :href="route('home')"
-        class="flex w-full items-center gap-x-4 rounded-md pointer-coarse:min-h-11">
-        <img :src="pr0verterLogo" alt="" class="size-8 object-contain" />
-        <span class="text-xl font-medium tracking-wide">pr0verter</span>
-      </Link>
-      <Button
-        class="shrink-0 md:hidden"
-        variant="outline"
-        size="icon"
-        :aria-expanded="menuVisible"
-        aria-controls="mobile-navigation"
-        :aria-label="menuVisible ? 'Menü schließen' : 'Menü öffnen'"
-        @click.prevent="menuVisible = !menuVisible">
-        <XMarkIcon v-if="menuVisible" aria-hidden="true" />
-        <Bars3Icon v-else aria-hidden="true" />
-      </Button>
-      <div class="hidden w-full md:block">
-        <NavigationMenuList
-          class="w-full flex-row items-center justify-end gap-x-1">
+  <div class="flex min-h-dvh flex-col">
+    <header
+      class="bg-background/80 supports-[backdrop-filter]:bg-background/65 sticky top-0 z-30 border-b backdrop-blur-lg">
+      <NavigationMenu
+        :viewport="false"
+        class="mx-auto flex h-14 w-full max-w-4xl flex-none items-center justify-between gap-4 px-4">
+        <Link
+          :href="route('home')"
+          class="flex items-center gap-2.5 rounded-md pointer-coarse:min-h-11">
+          <img :src="pr0verterLogo" alt="" class="size-7 object-contain" />
+          <span class="text-base font-semibold tracking-tight">pr0verter</span>
+        </Link>
+        <NavigationMenuList class="hidden items-center gap-1 md:flex">
           <NavigationMenuItem v-for="item in navItems" :key="item.route">
             <NavigationMenuLink
               as-child
               :active="isCurrent(item.route)"
-              :class="navigationMenuTriggerStyle()">
+              :class="[navigationMenuTriggerStyle(), navLinkClass, 'px-3']">
+              <Link :href="route(item.route)">{{ item.label }}</Link>
+            </NavigationMenuLink>
+          </NavigationMenuItem>
+          <li aria-hidden="true" class="bg-border mx-2 h-5 w-px"></li>
+          <NavigationMenuItem v-for="item in externalItems" :key="item.href">
+            <NavigationMenuLink
+              target="_blank"
+              rel="noopener"
+              :href="item.href"
+              :aria-label="item.label"
+              :class="[navigationMenuTriggerStyle(), navLinkClass, 'px-2.5']">
+              <svg
+                aria-hidden="true"
+                xmlns="http://www.w3.org/2000/svg"
+                fill="currentColor"
+                class="size-[18px]"
+                viewBox="0 0 16 16">
+                <path :d="item.path"></path>
+              </svg>
+            </NavigationMenuLink>
+          </NavigationMenuItem>
+          <NavigationMenuItem v-if="$page.props.user !== null">
+            <NavigationMenuLink
+              as="button"
+              type="button"
+              :class="[navigationMenuTriggerStyle(), navLinkClass, 'px-3']"
+              @click="logout">
+              Logout
+            </NavigationMenuLink>
+          </NavigationMenuItem>
+        </NavigationMenuList>
+        <Button
+          class="md:hidden"
+          variant="ghost"
+          size="icon"
+          :aria-expanded="menuVisible"
+          aria-controls="mobile-navigation"
+          :aria-label="menuVisible ? 'Menü schließen' : 'Menü öffnen'"
+          @click.prevent="menuVisible = !menuVisible">
+          <X v-if="menuVisible" aria-hidden="true" />
+          <Menu v-else aria-hidden="true" />
+        </Button>
+      </NavigationMenu>
+      <NavigationMenu
+        v-if="menuVisible"
+        id="mobile-navigation"
+        :viewport="false"
+        class="mx-auto block w-full max-w-4xl px-4 pb-3 md:hidden [&>div]:w-full">
+        <NavigationMenuList class="w-full flex-col items-stretch gap-1">
+          <NavigationMenuItem v-for="item in navItems" :key="item.route">
+            <NavigationMenuLink
+              as-child
+              :active="isCurrent(item.route)"
+              :class="[
+                navigationMenuTriggerStyle(),
+                navLinkClass,
+                'w-full! justify-start!',
+              ]">
               <Link :href="route(item.route)">{{ item.label }}</Link>
             </NavigationMenuLink>
           </NavigationMenuItem>
@@ -188,158 +247,110 @@ const logout = async () => {
               target="_blank"
               rel="noopener"
               :href="item.href"
-              :aria-label="item.label"
-              :class="navigationMenuTriggerStyle()">
-              <GithubIcon
-                v-if="item.label === 'GitHub'"
-                aria-hidden="true"
-                class="size-5" />
+              :class="[
+                navigationMenuTriggerStyle(),
+                navLinkClass,
+                'w-full! justify-start! gap-2',
+              ]">
               <svg
-                v-else
                 aria-hidden="true"
                 xmlns="http://www.w3.org/2000/svg"
                 fill="currentColor"
-                class="size-5"
+                class="size-[18px]"
                 viewBox="0 0 16 16">
-                <path :d="discordPath"></path>
+                <path :d="item.path"></path>
               </svg>
+              {{ item.label }}
             </NavigationMenuLink>
           </NavigationMenuItem>
           <NavigationMenuItem v-if="$page.props.user !== null">
             <NavigationMenuLink
               as="button"
               type="button"
-              :class="navigationMenuTriggerStyle()"
+              :class="[
+                navigationMenuTriggerStyle(),
+                navLinkClass,
+                'w-full! justify-start!',
+              ]"
               @click="logout">
               Logout
             </NavigationMenuLink>
           </NavigationMenuItem>
         </NavigationMenuList>
-      </div>
-    </NavigationMenu>
-    <NavigationMenu
-      v-if="menuVisible"
-      id="mobile-navigation"
-      class="flex w-full max-w-4xl justify-start pb-2 md:hidden [&>div]:w-full">
-      <NavigationMenuList class="w-full flex-col items-stretch gap-y-1">
-        <NavigationMenuItem v-for="item in navItems" :key="item.route">
-          <NavigationMenuLink
-            as-child
-            :active="isCurrent(item.route)"
-            :class="[navigationMenuTriggerStyle(), 'w-full! justify-start!']">
-            <Link :href="route(item.route)">{{ item.label }}</Link>
-          </NavigationMenuLink>
-        </NavigationMenuItem>
-        <NavigationMenuItem v-for="item in externalItems" :key="item.href">
-          <NavigationMenuLink
-            target="_blank"
-            rel="noopener"
-            :href="item.href"
-            :class="[navigationMenuTriggerStyle(), 'w-full! justify-start!']">
-            <GithubIcon
-              v-if="item.label === 'GitHub'"
-              aria-hidden="true"
-              class="size-5" />
-            <svg
-              v-else
-              aria-hidden="true"
-              xmlns="http://www.w3.org/2000/svg"
-              fill="currentColor"
-              class="size-5"
-              viewBox="0 0 16 16">
-              <path :d="discordPath"></path>
-            </svg>
-            {{ item.label }}
-          </NavigationMenuLink>
-        </NavigationMenuItem>
-        <NavigationMenuItem v-if="$page.props.user !== null">
-          <NavigationMenuLink
-            as="button"
-            type="button"
-            :class="[navigationMenuTriggerStyle(), 'w-full! justify-start!']"
-            @click="logout">
-            Logout
-          </NavigationMenuLink>
-        </NavigationMenuItem>
-      </NavigationMenuList>
-    </NavigationMenu>
-  </header>
-  <main class="mx-auto max-w-4xl px-4 py-6">
-    <Alert
-      v-for="alert in alerts.filter((a) => a.title && a.description)"
-      :key="alert.id"
-      class="mb-8 pr-12 pointer-coarse:pr-14"
-      :variant="alert.variant || 'default'">
-      <Sparkles class="size-4" aria-hidden="true" />
-      <AlertTitle>{{ alert.title }}</AlertTitle>
-      <AlertDescription>
-        {{ alert.description }}
-        <template v-if="alert.button">
-          <br />
-          <br />
-          <Button as-child class="w-full">
-            <a :href="alert.button.link" target="_blank" rel="noopener">
-              {{ alert.button.text }}
-            </a>
-          </Button>
-        </template>
-      </AlertDescription>
-      <Button
-        :aria-label="`Hinweis „${alert.title}“ ausblenden`"
-        class="text-muted-foreground hover:text-foreground absolute top-1 right-1"
-        size="icon"
-        variant="ghost"
-        @click="dismissAlert(alert.id)">
-        <X class="size-4" aria-hidden="true" />
-      </Button>
-    </Alert>
-    <slot />
-    <!-- Ab 1280 px liegt die Box neben dem Inhalt, darunter im Fluss, damit
-         sie keine Bedienelemente überdeckt. -->
-    <div
-      class="group mt-12 flex flex-col items-center xl:fixed xl:right-5 xl:bottom-5 xl:z-20 xl:mt-0">
-      <p
-        class="group-hover:text-primary mb-2 cursor-default text-center text-4xl font-extrabold tracking-wide text-gray-200 transition-colors duration-200">
-        {{ version }}
-      </p>
-      <Button as-child>
-        <a
-          target="_blank"
-          rel="noopener"
-          href="https://pr0gramm.com/inbox/messages/PimmelmannJones">
-          Feedback senden
-        </a>
-      </Button>
-    </div>
-  </main>
-  <footer>
-    <div class="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8">
-      <div class="py-8 text-center">
-        <div class="flex items-center justify-center gap-x-4">
-          <img :src="pr0verterLogo" alt="" class="size-8 object-contain" />
-          <p class="text-xl font-medium tracking-wide">pr0verter</p>
+      </NavigationMenu>
+    </header>
+    <main class="mx-auto w-full max-w-4xl flex-1 px-4 py-8 md:py-12">
+      <Alert
+        v-for="alert in alerts.filter((a) => a.title && a.description)"
+        :key="alert.id"
+        class="bg-card mb-8 pr-12 pointer-coarse:pr-14"
+        :variant="alert.variant || 'default'">
+        <Sparkles class="text-primary" aria-hidden="true" />
+        <AlertTitle>{{ alert.title }}</AlertTitle>
+        <AlertDescription>
+          {{ alert.description }}
+          <template v-if="alert.button">
+            <Button as-child class="mt-3 w-full">
+              <a :href="alert.button.link" target="_blank" rel="noopener">
+                {{ alert.button.text }}
+              </a>
+            </Button>
+          </template>
+        </AlertDescription>
+        <Button
+          :aria-label="`Hinweis „${alert.title}“ ausblenden`"
+          class="text-muted-foreground hover:text-foreground absolute top-1.5 right-1.5"
+          size="icon-sm"
+          variant="ghost"
+          @click="dismissAlert(alert.id)">
+          <X aria-hidden="true" />
+        </Button>
+      </Alert>
+      <slot />
+    </main>
+    <footer class="border-t">
+      <div
+        class="mx-auto flex max-w-4xl flex-col items-center gap-6 px-4 py-8 md:flex-row md:justify-between">
+        <div class="flex items-center gap-2.5">
+          <img :src="pr0verterLogo" alt="" class="size-6 object-contain" />
+          <p class="text-sm font-semibold tracking-tight">pr0verter</p>
+          <span
+            v-if="version"
+            class="text-muted-foreground bg-muted rounded-full px-2 py-0.5 font-mono text-xs">
+            {{ version }}
+          </span>
         </div>
-        <nav aria-label="Rechtliches" class="mt-10 text-sm">
-          <div class="-my-1 flex flex-wrap justify-center gap-2 lg:gap-6">
-            <Link
-              class="hover:text-primary inline-flex items-center rounded-lg px-2 py-1 text-sm pointer-coarse:min-h-11"
-              :href="route('legal-notice')"
-              >Impressum
-            </Link>
-            <Link
-              class="hover:text-primary inline-flex items-center rounded-lg px-2 py-1 text-sm pointer-coarse:min-h-11"
-              :href="route('privacy-policy')"
-              >Datenschutz
-            </Link>
-          </div>
+        <nav aria-label="Rechtliches">
+          <ul
+            class="text-muted-foreground flex flex-wrap items-center justify-center gap-x-1 text-sm">
+            <li>
+              <Link
+                class="hover:text-foreground inline-flex items-center rounded-md px-2 py-1 pointer-coarse:min-h-11"
+                :href="route('legal-notice')">
+                Impressum
+              </Link>
+            </li>
+            <li>
+              <Link
+                class="hover:text-foreground inline-flex items-center rounded-md px-2 py-1 pointer-coarse:min-h-11"
+                :href="route('privacy-policy')">
+                Datenschutz
+              </Link>
+            </li>
+            <li>
+              <a
+                class="hover:text-foreground inline-flex items-center rounded-md px-2 py-1 pointer-coarse:min-h-11"
+                target="_blank"
+                rel="noopener"
+                href="https://pr0gramm.com/inbox/messages/PimmelmannJones">
+                Feedback senden
+              </a>
+            </li>
+            <li class="px-2">© {{ new Date().getFullYear() }}</li>
+          </ul>
         </nav>
       </div>
-      <div class="border-muted flex justify-center border-t py-10">
-        <p class="text-muted-foreground text-sm">
-          {{ new Date().getFullYear() }} – pr0verter
-        </p>
-      </div>
-    </div>
-  </footer>
-  <Toaster rich-colors theme="dark" />
+    </footer>
+  </div>
+  <Toaster rich-colors theme="dark" position="bottom-right" />
 </template>

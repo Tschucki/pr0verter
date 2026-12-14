@@ -1,16 +1,23 @@
 <script setup>
-import { cn } from '@/lib/utils';
+import { cn } from 'cn';
 
 const props = defineProps({
-  class: { type: null, required: false },
+  class: {
+    type: [Boolean, null, String, Object, Array],
+    required: false,
+    skipCheck: true,
+  },
+  size: { type: String, required: false, default: 'default' },
 });
 </script>
 
 <template>
   <div
+    data-slot="card"
+    :data-size="size"
     :class="
       cn(
-        'bg-card text-card-foreground rounded-lg border shadow-xs',
+        'ring-foreground/10 bg-card text-card-foreground group/card flex flex-col gap-6 overflow-hidden rounded-xl py-6 text-sm shadow-xs ring-1 has-[>img:first-child]:pt-0 data-[size=sm]:gap-4 data-[size=sm]:py-4 *:[img:first-child]:rounded-t-xl *:[img:last-child]:rounded-b-xl',
         props.class
       )
     ">

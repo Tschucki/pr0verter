@@ -1,131 +1,175 @@
 @import 'tailwindcss';
+@import 'tw-animate-css';
 
-@config '../../tailwind.config.js';
+@plugin '@tailwindcss/typography';
+
+@custom-variant dark (&:is(.dark *));
+
+/* Die Vega-Komponenten schreiben data-checked:, data-active: usw. Diese
+   Varianten übersetzen das auf die Attribute von reka-ui (data-state,
+   data-orientation). Stammen aus der shadcn-vue-CLI (tailwind.css). */
+@custom-variant data-open {
+  &:where([data-state='open']),
+  &:where([data-open]:not([data-open='false'])) {
+    @slot;
+  }
+}
+
+@custom-variant data-closed {
+  &:where([data-state='closed']),
+  &:where([data-closed]:not([data-closed='false'])) {
+    @slot;
+  }
+}
+
+@custom-variant data-checked {
+  &:where([data-state='checked']),
+  &:where([data-checked]:not([data-checked='false'])) {
+    @slot;
+  }
+}
+
+@custom-variant data-unchecked {
+  &:where([data-state='unchecked']),
+  &:where([data-unchecked]:not([data-unchecked='false'])) {
+    @slot;
+  }
+}
+
+@custom-variant data-selected {
+  &:where([data-selected='true']) {
+    @slot;
+  }
+}
+
+@custom-variant data-disabled {
+  &:where([data-disabled='true']),
+  &:where([data-disabled]:not([data-disabled='false'])) {
+    @slot;
+  }
+}
+
+@custom-variant data-active {
+  &:where([data-state='active']),
+  &:where([data-active]:not([data-active='false'])) {
+    @slot;
+  }
+}
+
+@custom-variant data-horizontal {
+  &:where([data-orientation='horizontal']) {
+    @slot;
+  }
+}
+
+@custom-variant data-vertical {
+  &:where([data-orientation='vertical']) {
+    @slot;
+  }
+}
+
+@custom-variant data-popup-open {
+  &:where([data-state='open']) {
+    @slot;
+  }
+}
 
 /*
-  The default border color has changed to `currentcolor` in Tailwind CSS v4,
-  so we've added these compatibility styles to make sure everything still
-  looks the same as it did with Tailwind CSS v3.
-
-  If we ever want to remove these styles, we need to add an explicit border
-  color utility to any element that depends on these defaults.
+  Nur dunkel (<html class="dark">). Die Werte stehen deshalb direkt in :root;
+  .dark bleibt am <html>, damit die dark:-Varianten der Komponenten greifen.
+  Kontrastwerte in den Kommentaren gelten gegen --background #161618
+  (siehe CLAUDE.md, „Design-Grundlagen“).
 */
-@layer base {
-  *,
-  ::after,
-  ::before,
-  ::backdrop,
-  ::file-selector-button {
-    border-color: var(--color-gray-200, currentcolor);
-  }
+:root {
+  --radius: 0.625rem;
+
+  --background: #161618;
+  --foreground: #fafaf9;
+
+  /* Karten und Popover heben sich leicht von der Seite ab. */
+  --card: #1d1d20;
+  --card-foreground: #fafaf9;
+  --popover: #1d1d20;
+  --popover-foreground: #fafaf9;
+
+  /* pr0gramm-Orange. Weiß darauf 3,49:1, deshalb halbfette Schrift auf
+     gefüllten Buttons. Als Text/Fokusring auf #161618 4,96:1. */
+  --primary: #ee4e2e;
+  --primary-foreground: #fafaf9;
+
+  --secondary: #292524;
+  --secondary-foreground: #fafaf9;
+  --muted: #292524;
+  --muted-foreground: #a8a29e;
+  --accent: #292524;
+  --accent-foreground: #fafaf9;
+
+  /* Fehlerrot, auch als Text lesbar: #f05252 auf #161618 = 5,19:1, auf
+     Karten (#1d1d20) 4,83:1. Gefüllte Flächen in Rot gibt es nicht mehr
+     (Vega: getönter Hintergrund mit roter Schrift). */
+  --destructive: #f05252;
+  --destructive-foreground: #fafaf9;
+
+  /* --border ist nur Dekor (Karten, Trenner). --input umrandet Bedienelemente
+     und braucht 3:1: #78716c = 3,77:1. */
+  --border: rgb(255 255 255 / 0.09);
+  --input: #78716c;
+  --ring: #ee4e2e;
+
+  --success: #22c55e;
+
+  --chart-1: #ee4e2e;
+  --chart-2: #2a9d8f;
+  --chart-3: #e9c46a;
+  --chart-4: #8ab4f8;
+  --chart-5: #f4a261;
 }
 
-@layer utilities {
-  .focus\:ring-0:focus {
-    --tw-ring-offset-width: unset !important;
-    outline: 0;
-
-    border-color: hsl(var(--background));
-  }
-
-  .focus\:ring-0:focus-visible {
-    --tw-ring-offset-width: unset !important;
-    outline: 0;
-
-    border-color: hsl(var(--background));
-  }
-
-  .focus-visible\:ring-offset-2:focus-visible {
-    --tw-ring-offset-width: unset !important;
-    outline: 0;
-
-    border-color: hsl(var(--background));
-  }
-}
-
-@layer base {
+/* Erhöhter Kontrast (macOS/iOS „Kontrast erhöhen“, Windows-Kontrastdesign):
+   gefüllte Buttons mit dunkler Schrift (#161618 auf Orange 4,96:1, auf Rot
+   5,19:1), Nebentext und Trenner heller. */
+@media (prefers-contrast: more) {
   :root {
-    --background: 0 0% 100%;
-    --foreground: 240, 4%, 9%;
-
-    --card: 0 0% 100%;
-    --card-foreground: 240, 4%, 9%;
-
-    --popover: 0 0% 100%;
-    --popover-foreground: 240, 4%, 9%;
-
-    --primary: 24.6 95% 53.1%;
-    --primary-foreground: 60 9.1% 97.8%;
-
-    --secondary: 60 4.8% 95.9%;
-    --secondary-foreground: 24 9.8% 10%;
-
-    --muted: 60 4.8% 95.9%;
-    --muted-foreground: 25 5.3% 44.7%;
-
-    --accent: 60 4.8% 95.9%;
-    --accent-foreground: 24 9.8% 10%;
-
-    --destructive: 0 84.2% 60.2%;
-    --destructive-foreground: 60 9.1% 97.8%;
-
-    --border: 20 5.9% 90%;
-    --input: 20 5.9% 90%;
-    --ring: 24.6 95% 53.1%;
-    --radius: 0.5rem;
-    --chart-1: 12 76% 61%;
-    --chart-2: 173 58% 39%;
-    --chart-3: 197 37% 24%;
-    --chart-4: 43 74% 66%;
-    --chart-5: 27 87% 67%;
+    --primary-foreground: #161618;
+    --destructive-foreground: #161618;
+    --muted-foreground: #d6d3d1;
+    --border: #78716c;
   }
+}
 
-  .dark {
-    --background: 240, 4%, 9%;
-    --foreground: 60 9.1% 97.8%;
-
-    --card: 240, 4%, 9%;
-    --card-foreground: 60 9.1% 97.8%;
-
-    --popover: 240, 4%, 9%;
-    --popover-foreground: 60 9.1% 97.8%;
-
-    --primary: 10 85% 55.7%;
-    --primary-foreground: 60 9.1% 97.8%;
-
-    --secondary: 12 6.5% 15.1%;
-    --secondary-foreground: 60 9.1% 97.8%;
-
-    --muted: 12 6.5% 15.1%;
-    --muted-foreground: 24 5.4% 63.9%;
-
-    --accent: 12 6.5% 15.1%;
-    --accent-foreground: 60 9.1% 97.8%;
-
-    /* HIG-Grundlagen (siehe CLAUDE.md): Fehlerrot auch als Textfarbe lesbar,
-       #ef4444 auf #161618 = 4,80:1 (vorher #dc2626 = 3,74:1). */
-    --destructive: 0 84.2% 60.2%;
-    --destructive-foreground: 60 9.1% 97.8%;
-
-    /* --border bleibt dekorativ (Karten, Trenner). --input umrandet
-       Bedienelemente (Felder, Switch aus) und braucht 3:1: #78716c = 3,77:1
-       (vorher #292524 = 1,19:1, Felder waren kaum zu sehen). */
-    --border: 12 6.5% 15.1%;
-    --input: 25 5.3% 44.7%;
-    --ring: 10 85% 55.7%;
-  }
-
-  /* Erhöhter Kontrast (macOS/iOS „Kontrast erhöhen“, Windows-Kontrastdesign):
-     gefüllte Buttons mit dunkler Schrift (#161618 auf Orange 4,96:1, auf
-     Rot 4,80:1), Nebentext und Trenner heller. */
-  @media (prefers-contrast: more) {
-    .dark {
-      --primary-foreground: 240 4% 9%;
-      --destructive-foreground: 240 4% 9%;
-      --muted-foreground: 30 6% 82%;
-      --border: 24 5% 45%;
-    }
-  }
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-success: var(--success);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
 }
 
 @layer base {
@@ -133,14 +177,18 @@
     @apply border-border;
   }
 
+  html {
+    color-scheme: dark;
+  }
+
   body {
-    @apply bg-background text-foreground;
+    @apply bg-background text-foreground antialiased;
   }
 
   /* Sichtbarer Tastaturfokus überall, auch an Links ohne eigene Ring-Klasse.
      Orange auf #161618 = 4,96:1. */
   :focus-visible {
-    outline: 2px solid hsl(var(--ring));
+    outline: 2px solid var(--ring);
     outline-offset: 2px;
   }
 
