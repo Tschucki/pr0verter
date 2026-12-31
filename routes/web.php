@@ -39,6 +39,9 @@ Route::get('conversions/thumbnail/{conversion}', ThumbnailController::class)
 Route::patch('conversions/toggle-public/{conversion}', [ConversionController::class, 'togglePublicFlag'])
     ->name('conversions.toggle-public');
 
+Route::patch('conversions/source-redirect/{conversion}', [ConversionController::class, 'updateSourceRedirect'])
+    ->name('conversions.source-redirect');
+
 Route::patch('conversions/cancel/{conversion}', [ConversionController::class, 'cancel'])
     ->name('conversions.cancel');
 
