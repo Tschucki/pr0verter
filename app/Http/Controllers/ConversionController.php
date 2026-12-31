@@ -5,7 +5,9 @@ namespace App\Http\Controllers;
 use App\Enums\ConversionStatus;
 use App\Events\ConversionUpdated;
 use App\Models\Conversion;
+use App\Models\SourceRedirect;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Session;
 use Illuminate\Support\Facades\Storage;
@@ -13,7 +15,20 @@ use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 class ConversionController extends Controller
 {
-    public function download(Conversion $conversion, Request $request): BinaryFileResponse
+    /**
+     * Answers download links whose file is gone: pr0gramm keeps them as the
+     * source of a post long after the cleanup.
+     */
+    public static function redirectToSource(string $conversionId): RedirectResponse
+    {
+        $redirect = SourceRedirect::find($conversionId);
+
+        abort_if($redirect === null, 404);
+
+        return redirect()->away($redirect->url);
+    }
+
+    public function download(Conversion $conversion, Request $request): BinaryFileResponse|RedirectResponse
     {
         $conversionWithFile = $conversion->load('file');
 
@@ -35,7 +50,9 @@ class ConversionController extends Controller
 
         $fileExists = Storage::disk($conversionWithFile->file->disk)->exists($conversionWithFile->file->filename);
 
-        abort_unless($fileExists, 404);
+        if (! $fileExists) {
+            return self::redirectToSource($conversion->id);
+        }
 
         $fileName = $conversionWithFile->file->filename;
         $disk = $conversionWithFile->file->disk;
@@ -54,10 +71,39 @@ class ConversionController extends Controller
             'public' => ! $conversion->file->public,
         ]);
 
+        // Taking the link back also takes back the permission to publish its source.
+        if (! $conversion->file->public) {
+            $conversion->sourceRedirect()->delete();
+        }
+
         ConversionUpdated::dispatch($conversion->id);
 
         return response()->json([
             'public' => $conversion->file->public,
+            'redirects_to_source' => $conversion->sourceRedirect()->exists(),
+        ]);
+    }
+
+    public function updateSourceRedirect(Conversion $conversion, Request $request): JsonResponse
+    {
+        abort_unless($conversion->session_id === Session::getId(), 403);
+
+        // Uploads have no source, and an unfinished download may not be a video at all.
+        abort_if($conversion->url === null, 404);
+        abort_unless($conversion->status === ConversionStatus::FINISHED, 403);
+
+        $request->validate(['allowed' => 'required|boolean']);
+
+        if ($request->boolean('allowed')) {
+            $conversion->sourceRedirect()->updateOrCreate([], ['url' => $conversion->url]);
+        } else {
+            $conversion->sourceRedirect()->delete();
+        }
+
+        ConversionUpdated::dispatch($conversion->id);
+
+        return response()->json([
+            'redirects_to_source' => $request->boolean('allowed'),
         ]);
     }
 

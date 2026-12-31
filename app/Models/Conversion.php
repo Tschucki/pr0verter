@@ -34,6 +34,7 @@ use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Throwable;
@@ -84,6 +85,7 @@ class Conversion extends Model
         $array = parent::toArray();
         $array['progress'] = $this->getProgress();
         $array['public'] = $this->getPublicAttribute();
+        $array['redirects_to_source'] = $this->url !== null && $this->sourceRedirect()->exists();
         // The last progress of the running step, so a reload does not show an
         // empty step until the next event.
         $array['live_progress'] = [
@@ -123,6 +125,11 @@ class Conversion extends Model
     public function file(): BelongsTo
     {
         return $this->belongsTo(File::class);
+    }
+
+    public function sourceRedirect(): HasOne
+    {
+        return $this->hasOne(SourceRedirect::class);
     }
 
     public function getProgress(): array

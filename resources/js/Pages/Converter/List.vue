@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 
 import { Card } from '@/components/ui/card';
+import { Switch } from '@/components/ui/switch';
 import { cn } from '@/lib/utils.js';
 import {
   Stepper,
@@ -215,6 +216,7 @@ const togglePublic = async (conversion) => {
       axios.patch(route('conversions.toggle-public', conversion.id)).then(
         (response) => {
           conversion.public = response.data.public;
+          conversion.redirects_to_source = response.data.redirects_to_source;
           if (conversion.public) {
             navigator.clipboard.writeText(
               // eslint-disable-next-line no-undef
@@ -234,6 +236,26 @@ const togglePublic = async (conversion) => {
     loading: 'Öffentlicher Link wird aktualisiert',
     success: 'Öffentlicher Link erfolgreich aktualisiert',
     error: 'Fehler beim Aktualisieren des öffentlichen Links',
+  });
+};
+
+const updateSourceRedirect = (conversion, allowed) => {
+  // eslint-disable-next-line no-undef
+  const url = route('conversions.source-redirect', conversion.id);
+  const request = async () => {
+    // eslint-disable-next-line no-undef
+    const { data } = await axios.patch(url, { allowed });
+    conversion.redirects_to_source = data.redirects_to_source;
+    return data;
+  };
+
+  toast.promise(request, {
+    loading: 'Weiterleitung wird aktualisiert',
+    success: (data) =>
+      data.redirects_to_source
+        ? 'Weiterleitung zur Quelle erlaubt'
+        : 'Weiterleitung zur Quelle ausgeschaltet',
+    error: 'Fehler beim Aktualisieren der Weiterleitung',
   });
 };
 
@@ -608,6 +630,32 @@ onBeforeUnmount(() => {
             >Direkt zum Upload</a
           >
         </p>
+        <label
+          v-if="conversion.url && conversion.downloadable"
+          class="flex cursor-pointer items-start justify-between gap-4 border-t pt-4"
+          :for="`source-redirect-${conversion.id}`">
+          <span class="min-w-0 space-y-1 text-sm">
+            <span class="block font-medium">
+              Nach dem Löschen zur Quelle weiterleiten
+            </span>
+            <span class="text-muted-foreground block">
+              Wir löschen die Datei nach gut zwei Stunden, danach läuft dein
+              Link ins Leere. Mit dieser Option führt er dann zu
+              <span class="text-foreground wrap-anywhere">{{
+                conversion.url
+              }}</span>. Die Adresse sieht jeder, der den Link hat: Lass die
+              Option bei privaten Quellen aus. Nach dem Löschen kannst du sie
+              nicht mehr ändern.
+            </span>
+          </span>
+          <Switch
+            :id="`source-redirect-${conversion.id}`"
+            class="mt-0.5"
+            :model-value="conversion.redirects_to_source"
+            @update:model-value="
+              (allowed) => updateSourceRedirect(conversion, allowed)
+            " />
+        </label>
       </div>
     </Card>
 
