@@ -7,30 +7,24 @@ use App\Events\ConversionUpdated;
 use App\Models\Conversion;
 use App\Models\SourceRedirect;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Session;
 use Illuminate\Support\Facades\Storage;
-use Symfony\Component\HttpFoundation\BinaryFileResponse;
+use Inertia\Inertia;
+use Symfony\Component\HttpFoundation\Response;
 
 class ConversionController extends Controller
 {
     /**
-     * Answers download links whose file is gone: pr0gramm keeps them as the
-     * source of a post long after the cleanup.
+     * Takes the ID instead of the model: the link outlives the conversion.
      */
-    public static function redirectToSource(string $conversionId): RedirectResponse
+    public function download(string $conversion, Request $request): Response
     {
-        $redirect = SourceRedirect::find($conversionId);
+        $conversionWithFile = Conversion::with('file')->find($conversion);
 
-        abort_if($redirect === null, 404);
-
-        return redirect()->away($redirect->url);
-    }
-
-    public function download(Conversion $conversion, Request $request): BinaryFileResponse|RedirectResponse
-    {
-        $conversionWithFile = $conversion->load('file');
+        if ($conversionWithFile === null) {
+            return $this->sourceNotice($conversion, $request);
+        }
 
         $file = $conversionWithFile->file;
 
@@ -51,7 +45,7 @@ class ConversionController extends Controller
         $fileExists = Storage::disk($conversionWithFile->file->disk)->exists($conversionWithFile->file->filename);
 
         if (! $fileExists) {
-            return self::redirectToSource($conversion->id);
+            return $this->sourceNotice($conversion, $request);
         }
 
         $fileName = $conversionWithFile->file->filename;
@@ -128,5 +122,27 @@ class ConversionController extends Controller
             'message' => 'Conversion canceled successfully.',
             'status' => ConversionStatus::CANCELED,
         ]);
+    }
+
+    /**
+     * Answers shared links whose file is gone: pr0gramm keeps them as the
+     * source of a post long after the cleanup.
+     *
+     * Shows the address instead of redirecting. Anyone can convert a video from
+     * their own server and swap the content later, so a redirect would lend
+     * pr0verter's name to phishing pages.
+     */
+    private function sourceNotice(string $conversionId, Request $request): Response
+    {
+        $redirect = SourceRedirect::find($conversionId);
+
+        abort_if($redirect === null, 404);
+
+        $response = Inertia::render('SourceNotice', ['url' => $redirect->url])->toResponse($request);
+
+        // Keeps the page from passing search ranking on to arbitrary sites.
+        $response->headers->set('X-Robots-Tag', 'noindex, nofollow');
+
+        return $response;
     }
 }

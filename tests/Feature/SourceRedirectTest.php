@@ -9,6 +9,7 @@ use App\Models\SourceRedirect;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Inertia\Testing\AssertableInertia;
 
 const SOURCE_URL = 'https://example.com/watch?v=abc&t=10';
 
@@ -48,7 +49,7 @@ it('serves the file as long as it exists', function (): void {
     $this->get(route('conversions.download', $conversion))->assertOk()->assertDownload('clip.mp4');
 });
 
-it('redirects to the source after the cleanup when the user allowed it', function (): void {
+it('names the source after the cleanup when the user allowed it', function (): void {
     $conversion = finishedConversion($this->sessionId);
     allowSourceRedirect($this->sessionId, $conversion)->assertOk();
 
@@ -56,7 +57,20 @@ it('redirects to the source after the cleanup when the user allowed it', functio
     $this->artisan('app:cleanup')->assertSuccessful();
 
     expect(Conversion::find($conversion->id))->toBeNull();
-    $this->get(route('conversions.download', $conversion->id))->assertRedirect(SOURCE_URL);
+    $this->get(route('conversions.download', $conversion->id))->assertOk()->assertInertia(fn (AssertableInertia $page) => $page->component('SourceNotice', false)->where('url', SOURCE_URL));
+});
+
+it('does not lend its name to the source', function (): void {
+    $conversion = finishedConversion($this->sessionId);
+    allowSourceRedirect($this->sessionId, $conversion)->assertOk();
+    $conversion->delete();
+
+    // No automatic redirect, no search ranking, no framing by other sites.
+    $this->get(route('conversions.download', $conversion->id))
+        ->assertOk()
+        ->assertHeaderMissing('Location')
+        ->assertHeader('X-Robots-Tag', 'noindex, nofollow')
+        ->assertHeader('X-Frame-Options', 'SAMEORIGIN');
 });
 
 it('never publishes the source without permission', function (): void {
@@ -69,7 +83,7 @@ it('never publishes the source without permission', function (): void {
     expect(SourceRedirect::count())->toBe(0);
 });
 
-it('still redirects when the session row is gone', function (): void {
+it('still names the source when the session row is gone', function (): void {
     $conversion = finishedConversion($this->sessionId);
     allowSourceRedirect($this->sessionId, $conversion)->assertOk();
 
@@ -77,18 +91,18 @@ it('still redirects when the session row is gone', function (): void {
     DB::table('sessions')->where('id', $this->sessionId)->delete();
 
     expect(Conversion::find($conversion->id))->toBeNull();
-    $this->get(route('conversions.download', $conversion->id))->assertRedirect(SOURCE_URL);
+    $this->get(route('conversions.download', $conversion->id))->assertOk()->assertInertia(fn (AssertableInertia $page) => $page->component('SourceNotice', false)->where('url', SOURCE_URL));
 });
 
-it('redirects when only the file on disk is gone', function (): void {
+it('names the source when only the file on disk is gone', function (): void {
     $conversion = finishedConversion($this->sessionId);
     allowSourceRedirect($this->sessionId, $conversion)->assertOk();
     Storage::disk('conversions')->delete('clip.mp4');
 
-    $this->get(route('conversions.download', $conversion))->assertRedirect(SOURCE_URL);
+    $this->get(route('conversions.download', $conversion))->assertOk()->assertInertia(fn (AssertableInertia $page) => $page->component('SourceNotice', false)->where('url', SOURCE_URL));
 });
 
-it('stops redirecting when the user takes the permission back', function (): void {
+it('stops naming the source when the user takes the permission back', function (): void {
     $conversion = finishedConversion($this->sessionId);
     allowSourceRedirect($this->sessionId, $conversion)->assertOk();
     allowSourceRedirect($this->sessionId, $conversion, false)->assertOk()->assertJson(['redirects_to_source' => false]);
@@ -147,7 +161,7 @@ it('answers 404 for unknown and malformed links', function (string $id): void {
     $this->get('/conversions/download/' . $id)->assertNotFound();
 })->with(['0199f3a0-0000-7000-8000-000000000000', 'not-a-uuid']);
 
-it('tells the page whether the redirect is allowed', function (): void {
+it('tells the page whether the source may be named', function (): void {
     $conversion = finishedConversion($this->sessionId);
 
     expect($conversion->toArray()['redirects_to_source'])->toBeFalse();

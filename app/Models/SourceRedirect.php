@@ -7,7 +7,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 
 /**
- * Where a shared download link leads once its file is deleted.
+ * The source that a shared download link names once its file is deleted.
  *
  * A row only exists while the user allows it: the source can be a private
  * address that must not become public. It is written when the user agrees and

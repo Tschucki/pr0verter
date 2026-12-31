@@ -250,12 +250,12 @@ const updateSourceRedirect = (conversion, allowed) => {
   };
 
   toast.promise(request, {
-    loading: 'Weiterleitung wird aktualisiert',
+    loading: 'Verweis wird aktualisiert',
     success: (data) =>
       data.redirects_to_source
-        ? 'Weiterleitung zur Quelle erlaubt'
-        : 'Weiterleitung zur Quelle ausgeschaltet',
-    error: 'Fehler beim Aktualisieren der Weiterleitung',
+        ? 'Verweis auf die Quelle erlaubt'
+        : 'Verweis auf die Quelle ausgeschaltet',
+    error: 'Fehler beim Aktualisieren des Verweises',
   });
 };
 
@@ -636,11 +636,12 @@ onBeforeUnmount(() => {
           :for="`source-redirect-${conversion.id}`">
           <span class="min-w-0 space-y-1 text-sm">
             <span class="block font-medium">
-              Nach dem Löschen zur Quelle weiterleiten
+              Nach dem Löschen auf die Quelle verweisen
             </span>
             <span class="text-muted-foreground block">
               Wir löschen die Datei nach gut zwei Stunden, danach läuft dein
-              Link ins Leere. Mit dieser Option führt er dann zu
+              Link ins Leere. Mit dieser Option zeigt er dann eine Hinweisseite
+              mit dem Weg zu
               <span class="text-foreground wrap-anywhere">{{
                 conversion.url
               }}</span>. Die Adresse sieht jeder, der den Link hat: Lass die

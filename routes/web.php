@@ -15,7 +15,6 @@ use App\Http\Controllers\PrivacyPolicyController;
 use App\Http\Controllers\StartConverterController;
 use App\Http\Controllers\StatController;
 use App\Http\Controllers\ThumbnailController;
-use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', HomeController::class)->name('home');
@@ -32,7 +31,6 @@ Route::post('/converter/start', StartConverterController::class)
     ->middleware(['throttle:converter-start']);
 
 Route::get('conversions/download/{conversion}', [ConversionController::class, 'download'])
-    ->missing(fn (Request $request) => ConversionController::redirectToSource((string) $request->route('conversion')))
     ->name('conversions.download');
 
 Route::get('conversions/thumbnail/{conversion}', ThumbnailController::class)
