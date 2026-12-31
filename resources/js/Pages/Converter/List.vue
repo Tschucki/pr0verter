@@ -646,7 +646,7 @@ onBeforeUnmount(() => {
                 conversion.url
               }}</span>. Die Adresse sieht jeder, der den Link hat: Lass die
               Option bei privaten Quellen aus. Nach dem Löschen kannst du sie
-              nicht mehr ändern.
+              nicht mehr selbst ändern.
             </span>
           </span>
           <Switch

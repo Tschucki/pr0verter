@@ -359,6 +359,23 @@ durch die Registrierung begründeten Nutzungsverhältnisses und ggf. zur Anbahnu
 Die bei der Registrierung erfassten Daten werden von uns gespeichert, solange Sie auf dieser Website
 registriert sind und werden anschließend gelöscht. Gesetzliche Aufbewahrungsfristen bleiben unberührt.
 
+### Verweis auf die Quelle eines gelöschten Videos
+
+Wenn Sie ein Video über eine Internetadresse (URL) konvertieren, können Sie mit der Option „Nach dem
+Löschen auf die Quelle verweisen“ erlauben, dass der Link zum Herunterladen nach dem Löschen der Datei
+diese Adresse anzeigt. Die Option ist standardmäßig ausgeschaltet. Schalten Sie sie ein, kann jeder, der den
+Link kennt, die Adresse nach dem Löschen der Datei sehen. Enthält die Adresse personenbezogene Daten, etwa
+einen Namen, werden auch diese sichtbar.
+
+Wir speichern dafür die Adresse, die Kennung des Links und den Zeitpunkt Ihrer Einwilligung. Ihre IP-Adresse
+und Ihre Sitzung speichern wir nicht zusammen mit diesen Angaben. Rechtsgrundlage ist Ihre Einwilligung
+(Art. 6 Abs. 1 lit. a DSGVO).
+
+Damit geteilte Links dauerhaft funktionieren, speichern wir diese Angaben unbefristet, bis Sie Ihre
+Einwilligung widerrufen. Solange die Datei noch vorhanden ist, können Sie dazu die Option ausschalten oder
+den Link deaktivieren. Danach genügt eine formlose Nachricht mit dem betreffenden Link an die oben genannte
+verantwortliche Stelle. Wir löschen die Angaben dann, und der Link zeigt die Adresse nicht mehr an.
+
 ## 5. Analyse-Tools und Werbung
 
 ### Google Tag Manager
