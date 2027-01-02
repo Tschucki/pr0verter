@@ -15,7 +15,14 @@ import {
   NumberFieldIncrement,
   NumberFieldInput,
 } from '@/components/ui/number-field';
-import { FileVideo, Plus, RotateCcw, Trash2, Upload } from '@lucide/vue';
+import {
+  FileVideo,
+  Loader2,
+  Plus,
+  RotateCcw,
+  Trash2,
+  Upload,
+} from '@lucide/vue';
 import { Card } from '@/components/ui/card';
 import { useForm } from 'vee-validate';
 import { Head, useForm as useInertiaForm } from '@inertiajs/vue3';
@@ -33,9 +40,12 @@ import {
 import { Label } from '@/components/ui/label/index.js';
 import { Button } from '@/components/ui/button/index.js';
 import { useDropZone } from '@vueuse/core';
-import { computed, ref } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { Input } from '@/components/ui/input/index.js';
 import { toast } from 'vue-sonner';
+import TrimPreview from '@/components/TrimPreview.vue';
+import { parseTrimTime } from '@/lib/trimTime.js';
+import { useLinkPreview } from '@/lib/useLinkPreview.js';
 
 const props = defineProps({
   playbackSpeed: {
@@ -103,6 +113,7 @@ const formSchema = toTypedSchema(
     trimEnd: z.string().nullish(),
     segments: z.array(z.any()).optional(), // Zod Form sucks
     maxSize: z.number().min(1).max(2000).default(2000),
+    encodingMode: z.enum(['fast', 'best']).default('fast'),
     speedMode: z.enum(['none', 'fit', 'manual']).default('none'),
     targetDuration: z
       .string()
@@ -145,6 +156,7 @@ const inertiaForm = useInertiaForm({
   trimEnd: null,
   segments: [],
   maxSize: null,
+  encodingMode: 'fast',
   speedMode: 'none',
   playbackSpeed: null,
   targetDuration: null,
@@ -155,8 +167,75 @@ const inertiaForm = useInertiaForm({
   subtitleMode: 'none',
 });
 
+// Segmente ersetzen Start und Ende, bei „Nur Audio“ gibt es keine Segmente.
+const usesSegments = computed(
+  () => inertiaForm.segments.length > 0 && form.values.audio_only === false
+);
+
+const filePreviewSrc = ref(null);
+const releaseFilePreview = () => {
+  if (filePreviewSrc.value) {
+    URL.revokeObjectURL(filePreviewSrc.value);
+    filePreviewSrc.value = null;
+  }
+};
+watch(
+  () => form.values.file,
+  (file) => {
+    releaseFilePreview();
+    if (file instanceof File) {
+      filePreviewSrc.value = URL.createObjectURL(file);
+    }
+  }
+);
+onBeforeUnmount(releaseFilePreview);
+
+const linkPreview = useLinkPreview();
+const {
+  status: linkPreviewStatus,
+  message: linkPreviewMessage,
+  src: linkPreviewSrc,
+} = linkPreview;
+watch(() => form.values.url, linkPreview.reset);
+
+const hasUsableUrl = computed(
+  () => z.url().safeParse(form.values.url).success === true
+);
+// Die Datei hat Vorrang, wie beim Konvertieren.
+const previewSrc = computed(() => filePreviewSrc.value ?? linkPreviewSrc.value);
+
+const trimErrors = (values) => {
+  if (values.rawDownload || usesSegments.value) {
+    return {};
+  }
+
+  const errors = {};
+  const start = values.trimStart ? parseTrimTime(values.trimStart) : 0;
+  const end = values.trimEnd ? parseTrimTime(values.trimEnd) : Infinity;
+
+  if (start === null) {
+    errors.trimStart = 'Angabe in Sekunden oder als M:SS, z. B. 1:51';
+  }
+  if (end === null) {
+    errors.trimEnd = 'Angabe in Sekunden oder als M:SS, z. B. 1:51';
+  } else if (start !== null && end <= start) {
+    errors.trimEnd = 'Der Endzeitpunkt muss nach dem Startzeitpunkt liegen.';
+  }
+
+  return errors;
+};
+
 const onSubmit = form.handleSubmit(async (values) => {
   if (inertiaForm.processing) {
+    return;
+  }
+
+  const invalidTimes = trimErrors(values);
+  if (Object.keys(invalidTimes).length > 0) {
+    form.setErrors(invalidTimes);
+    toast.error('Start oder Ende stimmt nicht', {
+      description: Object.values(invalidTimes)[0],
+    });
     return;
   }
 
@@ -176,19 +255,22 @@ const onSubmit = form.handleSubmit(async (values) => {
     inertiaForm.audio_only = false;
     inertiaForm.subtitleMode = 'none';
     inertiaForm.segments = [];
+    inertiaForm.encodingMode = 'fast';
     inertiaForm.speedMode = 'none';
     inertiaForm.playbackSpeed = null;
     inertiaForm.targetDuration = null;
   } else {
     inertiaForm.audio = values.audio;
     inertiaForm.audioQuality = values.audioQuality;
-    inertiaForm.trimStart = values.trimStart;
-    inertiaForm.trimEnd = values.trimEnd;
+    // Ausgeblendete Zeiten nicht mitschicken: Der Server würde sie prüfen.
+    inertiaForm.trimStart = usesSegments.value ? null : values.trimStart;
+    inertiaForm.trimEnd = usesSegments.value ? null : values.trimEnd;
     inertiaForm.maxSize = values.maxSize;
     inertiaForm.autoCrop = values.autoCrop;
     inertiaForm.watermark = values.watermark;
     inertiaForm.audio_only = values.audio_only;
     inertiaForm.subtitleMode = values.subtitleMode;
+    inertiaForm.encodingMode = values.encodingMode;
     inertiaForm.speedMode = values.audio_only ? 'none' : values.speedMode;
     inertiaForm.playbackSpeed =
       inertiaForm.speedMode === 'manual' ? values.playbackSpeed : null;
@@ -218,7 +300,7 @@ const onSubmit = form.handleSubmit(async (values) => {
           resolve(data);
         },
         onError: (error) => {
-          console.log(error);
+          form.setErrors(error);
           reject(error);
         },
       });
@@ -508,6 +590,38 @@ const removeFile = () => {
           <FormField
             v-if="form.values.audio_only === false"
             v-slot="{ value, handleChange }"
+            name="encodingMode">
+            <label class="block" for="encodingMode">
+              <FormItem :class="row">
+                <div :class="rowText">
+                  <FormLabel>Modus</FormLabel>
+                  <FormDescription>
+                    „Schnell“ reicht fast immer. „Beste Qualität“ dauert länger
+                    und macht größere Dateien.
+                  </FormDescription>
+                  <FormMessage />
+                </div>
+                <FormControl>
+                  <div :class="control">
+                    <Select
+                      :model-value="value"
+                      @update:model-value="handleChange">
+                      <SelectTrigger id="encodingMode" class="w-full lg:w-52">
+                        <SelectValue placeholder="Schnell" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="fast">Schnell</SelectItem>
+                        <SelectItem value="best">Beste Qualität</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </FormControl>
+              </FormItem>
+            </label>
+          </FormField>
+          <FormField
+            v-if="form.values.audio_only === false"
+            v-slot="{ value, handleChange }"
             name="maxSize">
             <label class="block" for="maxSize">
               <FormItem :class="row">
@@ -639,23 +753,77 @@ const removeFile = () => {
       </div>
     </Card>
 
-    <Card
-      v-show="
-        form.values.rawDownload === false && form.values.audio_only === false
-      "
-      class="gap-0 py-0">
+    <Card v-show="form.values.rawDownload === false" class="gap-0 py-0">
       <div class="border-b px-5 py-4 sm:px-6">
-        <h2 class="text-base font-semibold tracking-tight">Schnitt & Tempo</h2>
+        <h2 class="text-base font-semibold tracking-tight">
+          {{ form.values.audio_only ? 'Schnitt' : 'Schnitt & Tempo' }}
+        </h2>
         <p class="text-muted-foreground mt-1 text-sm">
-          Nur einen Teil behalten oder die Geschwindigkeit ändern.
+          {{
+            form.values.audio_only
+              ? 'Nur einen Teil als MP3 behalten.'
+              : 'Nur einen Teil behalten oder die Geschwindigkeit ändern.'
+          }}
         </p>
       </div>
       <div class="divide-y">
-        <FormField
-          v-if="form.values.audio_only === false"
-          v-slot="{ value, handleChange }"
-          name="trimStart">
-          <label class="block" for="trimStart">
+        <div class="px-5 py-4 sm:px-6">
+          <TrimPreview
+            v-if="previewSrc"
+            :src="previewSrc"
+            :can-add-segment="
+              form.values.audio_only === false &&
+              inertiaForm.segments.length < 20
+            "
+            :start="form.values.trimStart ?? ''"
+            :end="form.values.trimEnd ?? ''"
+            @add-segment="(segment) => inertiaForm.segments.push(segment)"
+            @update:start="(time) => form.setFieldValue('trimStart', time)"
+            @update:end="(time) => form.setFieldValue('trimEnd', time)" />
+          <div
+            v-else
+            class="flex w-full flex-col items-start justify-between gap-4 lg:flex-row lg:items-center">
+            <div :class="rowText">
+              <p class="text-sm font-medium">Im Video schneiden</p>
+              <p class="text-muted-foreground text-sm" role="status">
+                <template v-if="linkPreviewStatus === 'failed'">
+                  {{ linkPreviewMessage }}
+                </template>
+                <template v-else-if="linkPreviewStatus === 'loading'">
+                  Eine kleine Version des Videos wird geladen. Das kann bei
+                  langen Videos etwas dauern.
+                </template>
+                <template v-else-if="hasUsableUrl">
+                  Lädt eine kleine Version des Videos, in der du Start und Ende
+                  auswählst.
+                </template>
+                <template v-else>
+                  Füge oben einen Link ein oder wähle eine Datei aus.
+                </template>
+              </p>
+            </div>
+            <Button
+              v-if="hasUsableUrl"
+              id="loadPreviewButton"
+              class="w-full lg:w-auto"
+              type="button"
+              variant="outline"
+              :disabled="linkPreviewStatus === 'loading'"
+              @click="linkPreview.load(form.values.url)">
+              <Loader2
+                v-if="linkPreviewStatus === 'loading'"
+                class="animate-spin"
+                aria-hidden="true" />
+              {{
+                linkPreviewStatus === 'loading'
+                  ? 'Wird geladen …'
+                  : 'Vorschau laden'
+              }}
+            </Button>
+          </div>
+        </div>
+        <FormField v-slot="{ value, handleChange }" name="trimStart">
+          <label v-show="!usesSegments" class="block" for="trimStart">
             <FormItem :class="row">
               <div :class="rowText">
                 <FormLabel>Startzeitpunkt</FormLabel>
@@ -670,7 +838,6 @@ const removeFile = () => {
                   <Input
                     id="trimStart"
                     class="w-full lg:w-40"
-                    :disabled="inertiaForm.segments.length > 0"
                     :model-value="value"
                     @update:model-value="handleChange" />
                 </div>
@@ -678,11 +845,8 @@ const removeFile = () => {
             </FormItem>
           </label>
         </FormField>
-        <FormField
-          v-if="form.values.audio_only === false"
-          v-slot="{ value, handleChange }"
-          name="trimEnd">
-          <label class="block" for="trimEnd">
+        <FormField v-slot="{ value, handleChange }" name="trimEnd">
+          <label v-show="!usesSegments" class="block" for="trimEnd">
             <FormItem :class="row">
               <div :class="rowText">
                 <FormLabel>Endzeitpunkt</FormLabel>
@@ -697,7 +861,6 @@ const removeFile = () => {
                   <Input
                     id="trimEnd"
                     class="w-full lg:w-40"
-                    :disabled="inertiaForm.segments.length > 0"
                     :model-value="value"
                     @update:model-value="handleChange" />
                 </div>
@@ -833,15 +996,15 @@ const removeFile = () => {
               <div :class="rowText">
                 <FormLabel>Video-Segmente</FormLabel>
                 <FormDescription>
-                  Definiere Abschnitte des Videos, die du behalten möchtest.
-                  Noch in Entwicklung und nicht wirklich stabil.
+                  Mehrere Abschnitte behalten und aneinanderhängen. Ersetzt
+                  Start- und Endzeitpunkt.
                 </FormDescription>
               </div>
               <Button
                 class="w-full lg:w-auto"
                 type="button"
                 variant="outline"
-                @click="inertiaForm.segments.push({ start: 0, duration: 0 })">
+                @click="inertiaForm.segments.push({ start: 0, duration: 1 })">
                 <Plus aria-hidden="true" />
                 Segment hinzufügen
               </Button>
@@ -873,7 +1036,7 @@ const removeFile = () => {
                     :id="`segment-${index}-start`"
                     :model-value="segment.start"
                     :min="0"
-                    :step="1"
+                    :step="0.1"
                     @update:model-value="
                       (val) => (inertiaForm.segments[index].start = val)
                     ">

@@ -8,6 +8,7 @@ use App\Conversion\MediaOperations\AddPr0GrammWatermarkFilterOperation;
 use App\Conversion\MediaOperations\AudioExtractionOperation;
 use App\Conversion\MediaOperations\AudioQualityFilterOperation;
 use App\Conversion\MediaOperations\AudioSampleRateLimitFilterOperation;
+use App\Conversion\MediaOperations\AudioTrimOperation;
 use App\Conversion\MediaOperations\AutoCropFilterOperation;
 use App\Conversion\MediaOperations\BurnSubtitlesFilterOperation;
 use App\Conversion\MediaOperations\EmbedSubtitlesFormatOperation;
@@ -21,6 +22,7 @@ use App\Conversion\MediaOperations\RotationFilterOperation;
 use App\Conversion\MediaOperations\ShortEdgeScalingFilterOperation;
 use App\Conversion\MediaOperations\TrimFilterOperation;
 use App\Enums\ConversionStatus;
+use App\Enums\EncodingMode;
 use App\Enums\SpeedMode;
 use App\Enums\SubtitleMode;
 use App\Enums\SubtitleStatus;
@@ -66,11 +68,14 @@ class Conversion extends Model
         'auto_crop' => 'boolean',
         'max_size' => 'integer',
         'audio_quality' => 'float',
+        'trim_start' => 'float',
+        'trim_end' => 'float',
         'watermark' => 'boolean',
         'downloadable' => 'boolean',
         'segments' => 'array',
         'audio_only' => 'boolean',
         'raw_download' => 'boolean',
+        'encoding_mode' => EncodingMode::class,
         'speed_mode' => SpeedMode::class,
         'playback_speed' => 'float',
         'target_duration' => 'integer',
@@ -211,11 +216,13 @@ class Conversion extends Model
             return [];
         }
 
-        // Audio-only exports as Mp3, and every operation below registers a
-        // filter through FFMpeg's video filter channel, which rejects a
-        // non-video format when the command is built.
+        // Audio-only exports as Mp3, and the operations below register filters
+        // through FFMpeg's video filter channel, which rejects a non-video
+        // format when the command is built.
         if ($this->audio_only) {
-            return [];
+            return $this->trim_start || $this->trim_end
+                ? [new AudioTrimOperation($this)]
+                : [];
         }
 
         $operations = [];
@@ -252,10 +259,8 @@ class Conversion extends Model
             $operations[] = new AddPr0GrammWatermarkFilterOperation($this);
         }
 
-        $segments = $this->segments ?? [];
-
-        if (! empty($segments)) {
-            $operations[] = new MultiSegmentTrimOperation($this, $segments);
+        if (! empty($this->segments)) {
+            $operations[] = new MultiSegmentTrimOperation($this);
         }
 
         // After burned-in subtitles, which are timed by the source timestamps.
@@ -270,6 +275,39 @@ class Conversion extends Model
         }
 
         return $operations;
+    }
+
+    public function isSeekable(): bool
+    {
+        return (bool) ($this->metadata['seekable'] ?? false);
+    }
+
+    /**
+     * The segments without anything that lies behind the end of the source.
+     *
+     * @return list<array{start: float, duration: float|null}>
+     */
+    public function playableSegments(): array
+    {
+        $sourceDuration = (float) ($this->metadata['duration'] ?? 0);
+        $segments = [];
+
+        foreach ($this->segments ?? [] as $segment) {
+            $start = (float) ($segment['start'] ?? 0);
+            $duration = isset($segment['duration']) ? (float) $segment['duration'] : null;
+
+            if ($sourceDuration > 0) {
+                $duration = min($duration ?? INF, $sourceDuration - $start);
+
+                if ($duration <= 0) {
+                    continue;
+                }
+            }
+
+            $segments[] = ['start' => $start, 'duration' => $duration];
+        }
+
+        return $segments;
     }
 
     /**
@@ -293,16 +331,16 @@ class Conversion extends Model
             return $operations;
         }
 
-        if ($this->max_size) {
-            $operations[] = new MaxSizeOperation($this);
+        // Replaces the format object, so it has to run before the operations
+        // that set bitrates on it.
+        if ($this->subtitle_mode === SubtitleMode::Soft && $this->subtitle_path !== null) {
+            $operations[] = new EmbedSubtitlesFormatOperation($this);
         }
+
+        $operations[] = new MaxSizeOperation($this);
 
         if ($this->audio_quality) {
             $operations[] = new AudioQualityFilterOperation($this);
-        }
-
-        if ($this->subtitle_mode === SubtitleMode::Soft && $this->subtitle_path !== null) {
-            $operations[] = new EmbedSubtitlesFormatOperation($this);
         }
 
         return $operations;
@@ -333,6 +371,7 @@ class Conversion extends Model
             'trim_end' => $this->trim_end,
             'segments' => $this->segments,
             'max_size' => $this->max_size,
+            'encoding_mode' => $this->encoding_mode ?? EncodingMode::Fast,
             'speed_mode' => $this->speed_mode ?? SpeedMode::None,
             'playback_speed' => $this->playback_speed,
             'target_duration' => $this->target_duration,

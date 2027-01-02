@@ -44,6 +44,13 @@ class AppServiceProvider extends ServiceProvider
             ];
         });
 
+        RateLimiter::for('converter-preview', function (Request $request) {
+            return [
+                Limit::perMinute(6)->by('preview-minute|' . ClientNetwork::key($request)),
+                Limit::perHour(40)->by('preview-hour|' . ClientNetwork::key($request)),
+            ];
+        });
+
         RateLimiter::for('login', function (Request $request) {
             return [
                 Limit::perMinute(5)->by(mb_strtolower((string) $request->input('email')) . '|' . ClientNetwork::key($request)),

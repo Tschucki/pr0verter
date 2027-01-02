@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace App\Http\Requests;
 
 use App\Conversion\ConversionSettings;
+use App\Rules\PublicUrl;
 use App\Rules\VideoRule;
-use App\Services\UrlGuard;
 use Closure;
 use Illuminate\Foundation\Http\FormRequest;
 
@@ -35,19 +35,27 @@ class StartConverterRequest extends FormRequest
                 'string',
                 'max:2048',
                 'url:http,https',
-                static function (string $attribute, mixed $value, Closure $fail): void {
-                    $reason = app(UrlGuard::class)->check((string) $value);
-
-                    if ($reason !== null) {
-                        $fail($reason);
-                    }
-                },
+                new PublicUrl,
             ],
             'audio' => 'required|boolean',
             'audioQuality' => 'required|numeric|min:0.01|max:1',
-            'trimStart' => 'nullable|string|max:20',
-            'trimEnd' => 'nullable|string|max:20',
+            'trimStart' => ['bail', 'nullable', 'string', 'max:20', self::validTime(...)],
+            'trimEnd' => [
+                'bail',
+                'nullable',
+                'string',
+                'max:20',
+                self::validTime(...),
+                function (string $attribute, mixed $value, Closure $fail): void {
+                    $start = ConversionSettings::parsePreciseTime((string) $this->input('trimStart')) ?? 0.0;
+
+                    if (ConversionSettings::parsePreciseTime($value) <= $start) {
+                        $fail('Der Endzeitpunkt muss nach dem Startzeitpunkt liegen.');
+                    }
+                },
+            ],
             'maxSize' => 'nullable|numeric|min:10|max:2000',
+            'encodingMode' => 'nullable|string|in:fast,best',
             'speedMode' => 'nullable|string|in:none,fit,manual',
             'targetDuration' => [
                 'bail',
@@ -68,12 +76,19 @@ class StartConverterRequest extends FormRequest
             'segments' => 'nullable|array|max:20',
             'segments.*' => 'array:start,duration',
             'segments.*.start' => 'required|numeric|min:0|max:86400',
-            'segments.*.duration' => 'nullable|numeric|min:1|max:86400',
+            'segments.*.duration' => 'nullable|numeric|min:0.1|max:86400',
             'autoCrop' => 'nullable|boolean',
             'watermark' => 'nullable|boolean',
             'subtitleMode' => 'nullable|string|in:none,soft,burn',
             'audio_only' => 'nullable|boolean',
             'rawDownload' => 'nullable|boolean',
         ];
+    }
+
+    private static function validTime(string $attribute, mixed $value, Closure $fail): void
+    {
+        if (ConversionSettings::parsePreciseTime($value) === null) {
+            $fail('Angabe in Sekunden oder als M:SS, z. B. 1:51.');
+        }
     }
 }

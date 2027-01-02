@@ -9,6 +9,8 @@ use ProtoneMedia\LaravelFFMpeg\MediaOpener;
 
 class InterpolateFilterOperation implements MediaFilterOperation
 {
+    public const EXPRESSION = 'minterpolate=fps=60';
+
     public Conversion $conversion;
 
     public function __construct(Conversion $conversion)
@@ -18,8 +20,13 @@ class InterpolateFilterOperation implements MediaFilterOperation
 
     public function applyToMedia(MediaOpener $media): MediaOpener
     {
+        // MultiSegmentTrimOperation does it in its filter graph.
+        if (! empty($this->conversion->segments)) {
+            return $media;
+        }
+
         $media->addFilter(function (VideoFilters $filters) {
-            $filters->custom('minterpolate=fps=60');
+            $filters->custom(self::EXPRESSION);
         });
 
         return $media;

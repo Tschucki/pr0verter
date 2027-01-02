@@ -11,6 +11,8 @@ use RuntimeException;
 
 class AudioQualityFilterOperation implements MediaFormatOperation
 {
+    private const MIN_KILO_BITRATE = 8;
+
     public Conversion $conversion;
 
     private ?int $currentBitrate;
@@ -38,7 +40,8 @@ class AudioQualityFilterOperation implements MediaFormatOperation
         }
 
         $audioBitrate = $this->conversion->audio ? $this->currentBitrate * $this->conversion->audio_quality : 0;
-        $audioBitrateInKiloBits = floor($audioBitrate / 1024);
+        // PHP-FFMpeg rejects 0, which a low bitrate at a low setting rounds to.
+        $audioBitrateInKiloBits = max(self::MIN_KILO_BITRATE, (int) floor($audioBitrate / 1024));
 
         $format->setAudioKiloBitrate($audioBitrateInKiloBits);
 

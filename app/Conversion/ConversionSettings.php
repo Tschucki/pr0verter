@@ -2,6 +2,7 @@
 
 namespace App\Conversion;
 
+use App\Enums\EncodingMode;
 use App\Enums\SpeedMode;
 use App\Enums\SubtitleMode;
 use App\Models\Conversion;
@@ -14,9 +15,9 @@ class ConversionSettings
 
     public float $audioQuality;
 
-    public ?int $trimStart;
+    public ?float $trimStart;
 
-    public ?int $trimEnd;
+    public ?float $trimEnd;
 
     public ?int $maxSize;
 
@@ -33,6 +34,8 @@ class ConversionSettings
     public bool $rawDownload;
 
     public SubtitleMode $subtitleMode;
+
+    public EncodingMode $encodingMode;
 
     public SpeedMode $speedMode;
 
@@ -124,14 +127,40 @@ class ConversionSettings
         };
     }
 
+    /**
+     * Like parseTime(), plus a fraction of a second: "1:51,5" is 111.5.
+     *
+     * The fraction needs a colon before it. Without one, "1.51" and "1,51"
+     * keep their meaning of 1:51.
+     */
+    public static function parsePreciseTime(string|int|float|null $time): ?float
+    {
+        // Already in seconds, e.g. read back from a stored conversion.
+        if (is_int($time) || is_float($time)) {
+            return (float) $time;
+        }
+
+        $time = preg_replace('/\s+/', '', (string) $time);
+        $fraction = 0.0;
+
+        if (preg_match('/^(.*:.*)[.,](\d{1,2})$/', $time, $matches) === 1) {
+            $time = $matches[1];
+            $fraction = (float) ('0.' . $matches[2]);
+        }
+
+        $seconds = self::parseTime($time);
+
+        return $seconds !== null ? $seconds + $fraction : null;
+    }
+
     public function fromArray(array $settings): void
     {
         $settings = $this->convertKeysToSnakeCase($settings);
 
         $this->audio = $settings['audio'] ?? true;
         $this->audioQuality = $settings['audio_quality'] ?? 1.0;
-        $this->trimStart = self::parseTime($settings['trim_start'] ?? null);
-        $this->trimEnd = self::parseTime($settings['trim_end'] ?? null);
+        $this->trimStart = self::parsePreciseTime($settings['trim_start'] ?? null);
+        $this->trimEnd = self::parsePreciseTime($settings['trim_end'] ?? null);
         $this->maxSize = $settings['max_size'] ?? null;
         $this->autoCrop = $settings['auto_crop'] ?? false;
         $this->watermark = $settings['watermark'] ?? false;
@@ -142,6 +171,7 @@ class ConversionSettings
         $this->subtitleMode = isset($settings['subtitle_mode'])
             ? SubtitleMode::from($settings['subtitle_mode'])
             : SubtitleMode::None;
+        $this->encodingMode = EncodingMode::tryFrom((string) ($settings['encoding_mode'] ?? '')) ?? EncodingMode::Fast;
         $this->speedMode = SpeedMode::tryFrom((string) ($settings['speed_mode'] ?? '')) ?? SpeedMode::None;
         $this->playbackSpeed = $this->speedMode === SpeedMode::Manual && isset($settings['playback_speed'])
             ? (float) $settings['playback_speed']
@@ -167,6 +197,7 @@ class ConversionSettings
             $this->segments = [];
             $this->audio_only = false;
             $this->subtitleMode = SubtitleMode::None;
+            $this->encodingMode = EncodingMode::Fast;
             $this->speedMode = SpeedMode::None;
             $this->playbackSpeed = null;
             $this->targetDuration = null;
@@ -179,9 +210,9 @@ class ConversionSettings
             $this->autoCrop = false;
             $this->watermark = false;
             $this->interpolation = false;
-            $this->trimStart = null;
-            $this->trimEnd = null;
+            $this->segments = [];
             $this->subtitleMode = SubtitleMode::None;
+            $this->encodingMode = EncodingMode::Fast;
             $this->speedMode = SpeedMode::None;
             $this->playbackSpeed = null;
             $this->targetDuration = null;
@@ -208,6 +239,7 @@ class ConversionSettings
             'subtitle_mode' => $this->subtitleMode->value,
             'audio_only' => $this->audio_only,
             'raw_download' => $this->rawDownload,
+            'encoding_mode' => $this->encodingMode->value,
             'speed_mode' => $this->speedMode->value,
             'playback_speed' => $this->playbackSpeed,
             'target_duration' => $this->targetDuration,

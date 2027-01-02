@@ -1,140 +1,187 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Conversion\MediaOperations;
 
 use App\Contracts\MediaFilterOperation;
 use App\Conversion\PlaybackSpeed;
-use App\Enums\QualityTier;
+use App\Enums\SubtitleMode;
 use App\Models\Conversion;
 use ProtoneMedia\LaravelFFMpeg\MediaOpener;
 
+/**
+ * Joins several parts of the source. FFmpeg refuses simple filters next to a
+ * filter graph, so everything that changes the picture has to happen in here.
+ *
+ * FFmpeg reads an input only forwards. A part that lies before the previous one
+ * gets the source as another input; with a single input FFmpeg would hold the
+ * decoded frames in memory until their turn comes, several gigabytes for a
+ * minute of video.
+ */
 class MultiSegmentTrimOperation implements MediaFilterOperation
 {
-    public Conversion $conversion;
+    /** From this many inputs on, each decoder gets fewer threads to save memory. */
+    private const MANY_INPUTS = 4;
 
-    public array $segments;
+    public function __construct(public Conversion $conversion) {}
 
-    public function __construct(Conversion $conversion, array $segments)
+    /**
+     * Everything that goes in front of the last "-i <source>", which
+     * PHP-FFMpeg writes itself.
+     *
+     * @param  list<string>  $inputOptions  Needed in front of every input.
+     * @return list<string>
+     */
+    public static function inputArguments(Conversion $conversion, string $sourcePath, array $inputOptions): array
     {
-        $this->conversion = $conversion;
-        $this->segments = $segments;
+        $runs = self::runs($conversion);
+        $arguments = [];
+
+        foreach ($runs as $index => $run) {
+            $start = self::inputStart($conversion, $run);
+
+            $arguments = [
+                ...$arguments,
+                ...($index > 0 ? ['-i', $sourcePath] : []),
+                ...$inputOptions,
+                ...(count($runs) >= self::MANY_INPUTS ? ['-threads', '2'] : []),
+                ...($start > 0 ? ['-ss', PlaybackSpeed::format($start)] : []),
+            ];
+        }
+
+        return $arguments;
     }
 
     public function applyToMedia(MediaOpener $media): MediaOpener
     {
-        if (empty($this->segments)) {
+        $runs = self::runs($this->conversion);
+
+        if ($runs === []) {
             return $media;
         }
 
-        $filterComplex = [];
-        $videoLabels = [];
-        $audioLabels = [];
+        $hasAudio = $this->conversion->audio !== false && ($this->conversion->metadata['has_audio'] ?? true);
+        // Joining needs a constant frame rate.
+        $fps = 'fps=fps=' . PlaybackSpeed::format($this->framerate()) . ':start_time=0';
+        // Embedded subtitles are the first input.
+        $input = $this->hasSubtitles(SubtitleMode::Soft) ? 1 : 0;
 
-        $needsScaling = false;
-        $targetWidth = null;
-        $targetHeight = null;
+        $graph = [];
+        $parts = '';
+        $count = 0;
 
-        if ($this->conversion->quality_tier && $this->conversion->metadata) {
-            $metadata = $this->conversion->metadata;
-            $qualityTier = QualityTier::from($this->conversion->quality_tier);
+        foreach ($runs as $run) {
+            $labels = array_map(static fn (int $index): string => '[s' . ($count + $index) . ']', array_keys($run));
+            $graph[] = "[{$input}:V:0]{$fps},split=" . count($run) . implode('', $labels);
 
-            $width = $metadata['width'] ?? 0;
-            $height = $metadata['height'] ?? 0;
-            $rotation = $metadata['rotation'] ?? 0;
+            foreach ($run as $segment) {
+                $start = PlaybackSpeed::format($segment['start'] - self::inputStart($this->conversion, $run));
+                $range = "start={$start}"
+                    . ($segment['duration'] !== null ? ':duration=' . PlaybackSpeed::format($segment['duration']) : '');
 
-            if (in_array($rotation, [90, 270, -90, -270], true)) {
-                [$width, $height] = [$height, $width];
-            }
+                $graph[] = "[s{$count}]trim={$range},setpts=PTS-{$start}/TB[v{$count}]";
+                $parts .= "[v{$count}]";
 
-            if ($width > 0 && $height > 0) {
-                $dimensions = ShortEdgeScalingFilterOperation::calculateScaledDimensions($width, $height, $qualityTier);
-                $targetWidth = $dimensions['width'];
-                $targetHeight = $dimensions['height'];
-
-                if ($targetWidth > 1920) {
-                    $scale = 1920 / $targetWidth;
-                    $targetWidth = 1920;
-                    $targetHeight = (int) round($targetHeight * $scale);
-                    $targetHeight = $targetHeight % 2 === 0 ? $targetHeight : $targetHeight - 1;
+                if ($hasAudio) {
+                    $graph[] = "[{$input}:a:0]atrim={$range},asetpts=PTS-{$start}/TB,aresample=async=1:first_pts=0[a{$count}]";
+                    $parts .= "[a{$count}]";
                 }
 
-                if ($targetWidth !== $width || $targetHeight !== $height) {
-                    $needsScaling = true;
-                }
+                $count++;
             }
+
+            $input++;
         }
 
-        $needsWatermark = $this->conversion->watermark;
-        $watermarkOffsetX = 0;
-        $watermarkOffsetY = 0;
+        // Joined together, so a part with less sound than picture is filled
+        // with silence instead of pulling the next part's sound forward.
+        $graph[] = $parts . "concat=n={$count}:v=1:a=" . (int) $hasAudio . '[joined]' . ($hasAudio ? '[joineda]' : '');
 
-        if ($needsWatermark) {
-            $finalWidth = $needsScaling ? $targetWidth : ($this->conversion->metadata['width'] ?? 1920);
-            $finalHeight = $needsScaling ? $targetHeight : ($this->conversion->metadata['height'] ?? 1080);
-
-            $watermarkOffsetX = (int) round($finalWidth * 0.05);
-            $watermarkOffsetY = (int) round($finalHeight * 0.05);
-        }
-
-        foreach ($this->segments as $index => $segment) {
-            $start = $segment['start'] ?? 0;
-            $duration = $segment['duration'] ?? null;
-
-            $videoFilter = "[0:v]trim=start={$start}";
-            if ($duration !== null) {
-                $videoFilter .= ":duration={$duration}";
-            }
-            $videoFilter .= ',setpts=PTS-STARTPTS,fps=fps=25';
-
-            if ($needsScaling) {
-                $videoFilter .= ",scale={$targetWidth}:{$targetHeight}:force_original_aspect_ratio=decrease";
-            }
-
-            $videoFilter .= "[v{$index}]";
-
-            $filterComplex[] = $videoFilter;
-            $videoLabels[] = "[v{$index}]";
-
-            // Audio segment
-            $audioFilter = "[0:a]atrim=start={$start}";
-            if ($duration !== null) {
-                $audioFilter .= ":duration={$duration}";
-            }
-            $audioFilter .= ",asetpts=PTS-STARTPTS[a{$index}]";
-            $filterComplex[] = $audioFilter;
-            $audioLabels[] = "[a{$index}]";
-        }
-
-        // Concatenate
-        $filterComplex[] = implode('', $videoLabels) . 'concat=n=' . count($this->segments) . ':v=1:a=0:unsafe=1[concatv]';
-
-        // The graph replaces -vf and -af, so the speed change has to live in it.
         $speed = PlaybackSpeed::resolve($this->conversion);
 
-        if ($speed !== 1.0) {
-            $filterComplex[] = implode('', $audioLabels) . 'concat=n=' . count($this->segments) . ':v=0:a=1:unsafe=1[concata]';
-            $filterComplex[] = '[concata]' . PlaybackSpeed::atempoChain($speed) . '[outa]';
-            $filterComplex[] = '[concatv]setpts=PTS/' . PlaybackSpeed::format($speed) . '[spedv]';
-            $videoOut = 'spedv';
+        $pictureFilters = array_filter([
+            $this->conversion->auto_crop ? (new AutoCropFilterOperation($this->conversion))->expression() : null,
+            (new ShortEdgeScalingFilterOperation($this->conversion))->expression(),
+            // Before the speed change, which moves the picture under the cues.
+            $this->hasSubtitles(SubtitleMode::Burn) ? (new BurnSubtitlesFilterOperation($this->conversion))->expression() : null,
+            $speed !== 1.0 ? 'setpts=PTS/' . PlaybackSpeed::format($speed) : null,
+            $this->conversion->interpolation ? InterpolateFilterOperation::EXPRESSION : null,
+        ]);
+
+        $graph[] = '[joined]' . (implode(',', $pictureFilters) ?: 'null') . '[picture]';
+
+        if ($this->conversion->watermark) {
+            $watermarkPath = str_replace(':', '\\:', storage_path('app/watermarks/pr0gramm-logo.png'));
+
+            $graph[] = "movie='{$watermarkPath}'[watermark]";
+            $graph[] = '[picture][watermark]overlay=main_w*0.95-overlay_w:main_h*0.95-overlay_h[outv]';
         } else {
-            $filterComplex[] = implode('', $audioLabels) . 'concat=n=' . count($this->segments) . ':v=0:a=1:unsafe=1[outa]';
-            $videoOut = 'concatv';
+            $graph[] = '[picture]null[outv]';
         }
 
-        if ($needsWatermark) {
-            $watermarkPath = storage_path('app/watermarks/pr0gramm-logo.png');
-            $watermarkPath = str_replace(':', '\\:', $watermarkPath);
-
-            $filterComplex[] = "movie='{$watermarkPath}'[watermark]";
-            $filterComplex[] = "[{$videoOut}][watermark]overlay=main_w-{$watermarkOffsetX}-overlay_w:main_h-{$watermarkOffsetY}-overlay_h[outv]";
-        } else {
-            $filterComplex[] = "[{$videoOut}]copy[outv]";
+        if ($hasAudio) {
+            $graph[] = '[joineda]' . ($speed !== 1.0 ? PlaybackSpeed::atempoChain($speed) : 'anull') . '[outa]';
         }
 
-        $media->addFilter(['-filter_complex', implode(';', $filterComplex)]);
+        $media->addFilter(['-filter_complex', implode(';', $graph)]);
         $media->addFilter(['-map', '[outv]']);
-        $media->addFilter(['-map', '[outa]']);
+
+        if ($hasAudio) {
+            $media->addFilter(['-map', '[outa]']);
+        }
+
+        if ($this->hasSubtitles(SubtitleMode::Soft)) {
+            $media->addFilter(['-map', '0:s:0']);
+        }
 
         return $media;
+    }
+
+    /**
+     * The segments in their order, split wherever the next one starts before
+     * the previous one has ended.
+     *
+     * @return list<non-empty-list<array{start: float, duration: float|null}>>
+     */
+    private static function runs(Conversion $conversion): array
+    {
+        $runs = [];
+        $previousEnd = null;
+
+        foreach ($conversion->playableSegments() as $segment) {
+            if ($previousEnd === null || $segment['start'] < $previousEnd) {
+                $runs[] = [];
+            }
+
+            $runs[array_key_last($runs)][] = $segment;
+            $previousEnd = $segment['duration'] !== null ? $segment['start'] + $segment['duration'] : INF;
+        }
+
+        return $runs;
+    }
+
+    /**
+     * Where FFmpeg starts to read the source for these segments.
+     *
+     * @param  non-empty-list<array{start: float, duration: float|null}>  $run
+     */
+    private static function inputStart(Conversion $conversion, array $run): float
+    {
+        return $conversion->isSeekable() ? $run[0]['start'] : 0.0;
+    }
+
+    private function hasSubtitles(SubtitleMode $mode): bool
+    {
+        return $this->conversion->subtitle_mode === $mode && $this->conversion->subtitle_path !== null;
+    }
+
+    private function framerate(): float
+    {
+        $framerate = (float) ($this->conversion->metadata['framerate'] ?? 0);
+
+        return $framerate > 0
+            ? max(FramerateLimitFilterOperation::MIN_FPS, min(FramerateLimitFilterOperation::MAX_FPS, $framerate))
+            : 25.0;
     }
 }

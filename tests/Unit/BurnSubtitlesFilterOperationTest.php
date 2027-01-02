@@ -11,8 +11,14 @@ use Tests\TestCase;
 
 uses(TestCase::class);
 
+function storeCue(string $path): void
+{
+    Storage::disk('conversions')->put($path, "1\n00:00:01,000 --> 00:00:02,000\nHallo\n");
+}
+
 it('adds a subtitles filter via closure with absolute escaped path', function () {
     Storage::fake('conversions');
+    storeCue('subs/clip.de.srt');
 
     $conversion = Mockery::mock(Conversion::class)->makePartial();
     $conversion->subtitle_path = 'subs/clip.de.srt';
@@ -53,6 +59,7 @@ it('adds a subtitles filter via closure with absolute escaped path', function ()
 
 it('escapes colons, backslashes and quotes in path', function () {
     Storage::fake('conversions');
+    storeCue("weird:path/it's.srt");
 
     $conversion = Mockery::mock(Conversion::class)->makePartial();
     $conversion->subtitle_path = "weird:path/it's.srt";
@@ -88,9 +95,11 @@ it('escapes colons, backslashes and quotes in path', function () {
 
 it('uses absolute subtitle paths without prefixing the disk root', function () {
     Storage::fake('conversions');
+    storeCue('clip.de.srt');
+    $directory = Storage::disk('conversions')->path('');
 
     $conversion = Mockery::mock(Conversion::class)->makePartial();
-    $conversion->subtitle_path = '/var/www/html/storage/app/conversions/clip.de.srt';
+    $conversion->subtitle_path = $directory . 'clip.de.srt';
     $conversion->file = (object) ['disk' => 'conversions'];
 
     $capturedFilter = null;
@@ -117,12 +126,12 @@ it('uses absolute subtitle paths without prefixing the disk root', function () {
     $op->applyToMedia($media);
 
     expect($capturedFilter)
-        ->toContain('/var/www/html/storage/app/conversions/clip.de.srt')
-        ->not->toContain('/var/www/html/storage/app/conversions/var/www/html/storage/app/conversions');
+        ->toContain("subtitles='{$directory}clip.segments.de.srt'");
 });
 
 it('scales font size based on video height', function () {
     Storage::fake('conversions');
+    storeCue('subs/clip.de.srt');
 
     $conversion = Mockery::mock(Conversion::class)->makePartial();
     $conversion->subtitle_path = 'subs/clip.de.srt';
@@ -157,6 +166,7 @@ it('scales font size based on video height', function () {
 
 it('scales font size based on the shorter video side', function () {
     Storage::fake('conversions');
+    storeCue('subs/clip.de.srt');
 
     $conversion = Mockery::mock(Conversion::class)->makePartial();
     $conversion->subtitle_path = 'subs/clip.de.srt';

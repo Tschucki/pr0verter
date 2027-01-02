@@ -224,6 +224,20 @@ return [
             'timeout' => (int) env('DOWNLOAD_TIMEOUT', 600) + 180,
             'nice' => 1,
         ],
+        // Small copies for the trim preview, apart from the real downloads.
+        'previews' => [
+            'connection' => 'redis',
+            'queue' => ['previews'],
+            'balance' => 'auto',
+            'autoScalingStrategy' => 'time',
+            'maxProcesses' => 1,
+            'maxTime' => 0,
+            'maxJobs' => 0,
+            'memory' => 256,
+            'tries' => 1,
+            'timeout' => 240,
+            'nice' => 1,
+        ],
         'events' => [
             'connection' => 'redis',
             'queue' => ['events'],
@@ -256,6 +270,11 @@ return [
                 'balanceMaxShift' => 1,
                 'balanceCooldown' => 3,
             ],
+            'previews' => [
+                'maxProcesses' => 2,
+                'balanceMaxShift' => 1,
+                'balanceCooldown' => 3,
+            ],
             'events' => [
                 'maxProcesses' => 1,
                 'balanceMaxShift' => 1,
@@ -272,6 +291,9 @@ return [
             ],
             'downloader' => [
                 'maxProcesses' => 2,
+            ],
+            'previews' => [
+                'maxProcesses' => 1,
             ],
             'events' => [
                 'maxProcesses' => 1,

@@ -2,12 +2,10 @@
 
 declare(strict_types=1);
 
-use App\Conversion\Formats\H264FormatWithSubs;
 use App\Conversion\MediaOperations\MultiSegmentTrimOperation;
 use App\Conversion\MediaOperations\PlaybackSpeedFilterOperation;
 use App\Conversion\MediaOperations\TrimFilterOperation;
 use App\Conversion\PlaybackSpeed;
-use App\Enums\QualityTier;
 use App\Enums\SpeedMode;
 use App\Models\Conversion;
 use FFMpeg\FFProbe;
@@ -158,6 +156,7 @@ it('scales the trim to the sped-up output timeline', function (): void {
         'playback_speed' => 2.0,
         'trim_start' => 60,
         'trim_end' => 780,
+        'metadata' => ['duration' => 1200.0, 'seekable' => true],
     ]);
 
     $clip = null;
@@ -170,8 +169,9 @@ it('scales the trim to the sped-up output timeline', function (): void {
 
     (new TrimFilterOperation($conversion))->applyToMedia($media);
 
-    // -ss and -t act on the output, where source second 60 is second 30.
-    expect((string) $clip->getStart())->toBe('00:00:30.00')
+    // FFmpeg jumps to second 60 of the source, the output starts right there.
+    expect(TrimFilterOperation::seeksSource($conversion))->toBeTrue()
+        ->and((string) $clip->getStart())->toBe('00:00:00.00')
         ->and((string) $clip->getDuration())->toBe('00:06:00.00');
 });
 
@@ -190,30 +190,12 @@ it('applies the speed inside the segment filter graph', function (): void {
         return $media;
     });
 
-    (new MultiSegmentTrimOperation($conversion, $conversion->segments))->applyToMedia($media);
+    (new MultiSegmentTrimOperation($conversion))->applyToMedia($media);
 
     $graph = $added[0][1];
 
-    expect($graph)->toContain('[concata]atempo=1.25[outa]')
-        ->toContain('[concatv]setpts=PTS/1.25[spedv]')
-        ->toContain('[spedv]copy[outv]');
-});
-
-it('rescales soft subtitles along with the video', function (): void {
-    $params = (new H264FormatWithSubs(QualityTier::FULL_HD, '/abs/clip.srt', 2.0))->getExtraParams();
-
-    $index = array_search('-itsscale', $params, true);
-
-    expect($index)->not->toBeFalse()
-        ->and($params[$index + 1])->toBe('0.5')
-        ->and($params[$index + 2])->toBe('-i')
-        ->and($params[$index + 3])->toBe('/abs/clip.srt');
-});
-
-it('does not rescale soft subtitles at normal speed', function (): void {
-    $params = (new H264FormatWithSubs(QualityTier::FULL_HD, '/abs/clip.srt'))->getExtraParams();
-
-    expect($params)->not->toContain('-itsscale');
+    expect($graph)->toContain('[joineda]atempo=1.25[outa]')
+        ->toContain('[joined]setpts=PTS/1.25[picture]');
 });
 
 it('fits into a target duration the user picked', function (): void {
@@ -261,6 +243,7 @@ it('sets the output length for a trim with only a start', function (): void {
         'speed_mode' => SpeedMode::Manual,
         'playback_speed' => 2.0,
         'trim_start' => 120,
+        'metadata' => ['duration' => 720.0, 'seekable' => true],
     ]);
 
     $clip = null;
@@ -273,6 +256,6 @@ it('sets the output length for a trim with only a start', function (): void {
 
     (new TrimFilterOperation($conversion))->applyToMedia($media);
 
-    expect((string) $clip->getStart())->toBe('00:01:00.00')
+    expect((string) $clip->getStart())->toBe('00:00:00.00')
         ->and((string) $clip->getDuration())->toBe('00:05:00.00');
 });

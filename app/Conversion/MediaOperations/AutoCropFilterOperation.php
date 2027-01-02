@@ -27,15 +27,25 @@ class AutoCropFilterOperation implements MediaFilterOperation
 
     public function applyToMedia(MediaOpener $media): MediaOpener
     {
-        $cropFilter = $this->crop;
+        // MultiSegmentTrimOperation does it in its filter graph.
+        if (! empty($this->conversion->segments)) {
+            return $media;
+        }
 
-        if (! empty($cropFilter) && str_contains($cropFilter, 'crop=')) {
+        $cropFilter = $this->expression();
+
+        if ($cropFilter !== null) {
             $media->addFilter(function (VideoFilters $filters) use ($cropFilter) {
                 $filters->custom($cropFilter);
             });
         }
 
         return $media;
+    }
+
+    public function expression(): ?string
+    {
+        return str_contains($this->crop, 'crop=') ? $this->crop : null;
     }
 
     private function prepareData(): void
