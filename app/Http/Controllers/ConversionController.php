@@ -6,6 +6,7 @@ use App\Enums\ConversionStatus;
 use App\Events\ConversionUpdated;
 use App\Models\Conversion;
 use App\Models\SourceRedirect;
+use App\Support\TrackingParameters;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Session;
@@ -89,7 +90,7 @@ class ConversionController extends Controller
         $request->validate(['allowed' => 'required|boolean']);
 
         if ($request->boolean('allowed')) {
-            $conversion->sourceRedirect()->updateOrCreate([], ['url' => $conversion->url]);
+            $conversion->sourceRedirect()->updateOrCreate([], ['url' => TrackingParameters::strip($conversion->url)]);
         } else {
             $conversion->sourceRedirect()->delete();
         }

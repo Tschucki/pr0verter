@@ -11,6 +11,7 @@ use App\Http\Requests\StartConverterRequest;
 use App\Jobs\ConversionJob;
 use App\Models\Conversion;
 use App\Models\File;
+use App\Support\TrackingParameters;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -38,7 +39,7 @@ class StartConverterController extends Controller
             'status' => ConversionStatus::PENDING,
             'session_id' => Session::getId(),
             'file_id' => $file->id ?? null,
-            'url' => $validated['url'] ?? null,
+            'url' => isset($validated['url']) ? TrackingParameters::strip($validated['url']) : null,
         ]);
 
         // ConversionJob::dispatchSync($conversion->id);
