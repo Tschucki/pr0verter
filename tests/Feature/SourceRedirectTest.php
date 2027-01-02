@@ -6,7 +6,10 @@ use App\Enums\ConversionStatus;
 use App\Models\Conversion;
 use App\Models\File;
 use App\Models\SourceRedirect;
+use App\Models\Statistic;
+use App\Services\UrlGuard;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia;
@@ -169,4 +172,33 @@ it('tells the page whether the source may be named', function (): void {
     allowSourceRedirect($this->sessionId, $conversion)->assertOk();
 
     expect($conversion->toArray()['redirects_to_source'])->toBeTrue();
+});
+
+it('does not name who shared the source of an older conversion', function (): void {
+    $conversion = finishedConversion($this->sessionId, ['url' => 'https://youtu.be/dQw4w9WgXcQ?si=AbC']);
+    allowSourceRedirect($this->sessionId, $conversion)->assertOk();
+
+    expect(SourceRedirect::sole()->url)->toBe('https://youtu.be/dQw4w9WgXcQ');
+});
+
+it('never stores or names who shared the source', function (): void {
+    Queue::fake();
+    $this->app->instance(UrlGuard::class, new UrlGuard(static fn (): array => ['93.184.215.14']));
+
+    $this->from(route('home'))->post(route('converter.start'), [
+        'url' => 'https://www.instagram.com/reel/DAbc123/?igsh=MWQ1ZGUxMzBkMA==',
+        'audio' => true,
+        'audioQuality' => 1.0,
+    ])->assertRedirect(route('conversions.list'));
+
+    $cleanUrl = 'https://www.instagram.com/reel/DAbc123/';
+    $conversion = Conversion::sole();
+
+    expect($conversion->url)->toBe($cleanUrl)
+        ->and(Statistic::where('conversion_id', $conversion->id)->value('url'))->toBe($cleanUrl);
+
+    $conversion->update(['status' => ConversionStatus::FINISHED]);
+    allowSourceRedirect($conversion->session_id, $conversion)->assertOk();
+
+    expect(SourceRedirect::sole()->url)->toBe($cleanUrl);
 });
