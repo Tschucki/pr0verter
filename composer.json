@@ -23,6 +23,7 @@
     "laravel/tinker": "^3.0",
     "norkunas/youtube-dl-php": "^2.9",
     "pbmedia/laravel-ffmpeg": "^8.6",
+    "react/socket": "^1.16",
     "spatie/browsershot": "^5.0",
     "spatie/image": "^3.8",
     "tightenco/ziggy": "^2.4",

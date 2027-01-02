@@ -209,109 +209,13 @@ class Pr0verterYoutubeDl
             throw new NoDownloadPathProvidedException('Missing configured downloadPath option.');
         }
 
-        $arguments = [
-            '--ignore-errors',
-            '--write-info-json',
-            // Files are named after the conversion, so a playlist's metadata
-            // (X posts, carousels) would take the video's file name.
-            '--no-write-playlist-metafiles',
-            '--write-thumbnail',
-            '--convert-thumbnails',
-            'jpg',
-            ...$this->configLocationArgs(),
-            ...$this->extraArgs,
-            ...ArgvBuilder::build($options),
-        ];
+        $proxy = $this->startProxy();
 
-        $parsedData = [];
-        $currentVideo = null;
-        $progressTarget = null;
-
-        $process = $this->processBuilder->build($this->binPath, $this->pythonPath, $arguments);
-        $process->setTimeout($this->timeout);
-        $process->run(function (string $type, string $buffer) use (&$currentVideo, &$parsedData, &$progressTarget): void {
-            ($this->debug)($type, $buffer);
-
-            if (preg_match('/\[(?<extractor>.+)]\s(?<id>.+):\sDownloading (pc )?webpage/', $buffer, $match) === 1) {
-                if ($currentVideo !== null) {
-                    $parsedData[] = $currentVideo;
-                    $currentVideo = null;
-                }
-
-                $currentVideo['extractor'] = $match['extractor'];
-                $currentVideo['id'] = $match['id'];
-            }
-
-            if (preg_match('/\[download] File is (larger|smaller) than (min|max)-filesize/', $buffer, $match) === 1) {
-                $currentVideo['error'] = trim(substr($buffer, 11));
-            } elseif (str_starts_with($buffer, 'ERROR:')) {
-                $currentVideo['error'] = trim(substr($buffer, 6));
-            }
-
-            if (preg_match('/Writing video( description)? metadata as JSON to:\s(?<metadataFile>.+)/', $buffer, $match) === 1) {
-                $currentVideo['metadataFile'] = $match['metadataFile'];
-            }
-
-            if (preg_match('/\[(ffmpeg|Merger)] Merging formats into "(?<file>.+)"/', $buffer, $match) === 1) {
-                $currentVideo['fileName'] = $match['file'];
-            } elseif (preg_match('/\[(download|ffmpeg|ExtractAudio)] Destination: (?<file>.+)/', $buffer, $match) === 1 || preg_match('/\[download] (?<file>.+) has already been downloaded/', $buffer, $match) === 1) {
-                $currentVideo['fileName'] = $match['file'];
-            }
-
-            // A buffer often holds several lines ("100 %" followed by "Merging
-            // formats"); line by line, target, progress and phase keep their order.
-            foreach (preg_split('/\R/', $buffer) ?: [] as $line) {
-                if (preg_match('/\[(download|ffmpeg|ExtractAudio)] Destination: (?<file>.+)/', $line, $match) === 1 || preg_match('/\[download] (?<file>.+) has already been downloaded/', $line, $match) === 1) {
-                    $progressTarget = basename(trim($match['file']));
-                }
-
-                $stage = self::detectStage($line);
-                if ($stage !== null) {
-                    ($this->stage)($stage);
-                }
-
-                if (preg_match_all(static::PROGRESS_PATTERN, $line, $matches, PREG_SET_ORDER) !== false && $matches !== []) {
-                    foreach ($matches as $progressMatch) {
-                        ($this->progress)($progressTarget, $progressMatch['percentage'], preg_replace('/\s+/', '', $progressMatch['size']), $progressMatch['speed'] ?? null, $progressMatch['eta'] ?? null, $progressMatch['totalTime'] ?? null);
-                    }
-                }
-            }
-        });
-
-        if ($currentVideo !== null && ! in_array($currentVideo, $parsedData, true)) {
-            $parsedData[] = $currentVideo;
+        try {
+            return $this->run($options, $proxy);
+        } finally {
+            $proxy?->stop();
         }
-
-        $videos = [];
-        $metadataFiles = [];
-
-        foreach ($parsedData as $parsedRow) {
-            if (isset($parsedRow['error'])) {
-                $videos[] = new Video([
-                    'error' => $parsedRow['error'],
-                    'extractor' => $parsedRow['extractor'] ?? 'generic',
-                ]);
-            } elseif (isset($parsedRow['metadataFile'])) {
-                $metadataFile = $parsedRow['metadataFile'];
-                $metadataFiles[] = $metadataFile;
-                $metadata = $this->metadataReader->read($metadataFile);
-                if (isset($parsedRow['fileName'])) {
-                    $metadata['_filename'] = $parsedRow['fileName'];
-                    $metadata['file'] = new SplFileInfo($metadata['_filename']);
-                }
-                $metadata['metadataFile'] = new SplFileInfo($metadataFile);
-
-                $videos[] = new Video($metadata);
-            }
-        }
-
-        if ($options->getCleanupMetadata()) {
-            $this->filesystem->remove($metadataFiles);
-        }
-
-        $this->extraArgs = [];
-
-        return new VideoCollection($videos);
     }
 
     /**
@@ -465,6 +369,114 @@ class Pr0verterYoutubeDl
         return $list;
     }
 
+    private function run(Options $options, ?DownloadProxy $proxy): VideoCollection
+    {
+        $arguments = [
+            '--ignore-errors',
+            '--write-info-json',
+            // Files are named after the conversion, so a playlist's metadata
+            // (X posts, carousels) would take the video's file name.
+            '--no-write-playlist-metafiles',
+            '--write-thumbnail',
+            '--convert-thumbnails',
+            'jpg',
+            ...$this->configLocationArgs(),
+            ...$this->extraArgs,
+            ...$this->proxyArgs($proxy),
+            ...ArgvBuilder::build($options),
+        ];
+
+        $parsedData = [];
+        $currentVideo = null;
+        $progressTarget = null;
+
+        $process = $this->processBuilder->build($this->binPath, $this->pythonPath, $arguments);
+        $process->setTimeout($this->timeout);
+        $process->run(function (string $type, string $buffer) use (&$currentVideo, &$parsedData, &$progressTarget): void {
+            ($this->debug)($type, $buffer);
+
+            if (preg_match('/\[(?<extractor>.+)]\s(?<id>.+):\sDownloading (pc )?webpage/', $buffer, $match) === 1) {
+                if ($currentVideo !== null) {
+                    $parsedData[] = $currentVideo;
+                    $currentVideo = null;
+                }
+
+                $currentVideo['extractor'] = $match['extractor'];
+                $currentVideo['id'] = $match['id'];
+            }
+
+            if (preg_match('/\[download] File is (larger|smaller) than (min|max)-filesize/', $buffer, $match) === 1) {
+                $currentVideo['error'] = trim(substr($buffer, 11));
+            } elseif (str_starts_with($buffer, 'ERROR:')) {
+                $currentVideo['error'] = trim(substr($buffer, 6));
+            }
+
+            if (preg_match('/Writing video( description)? metadata as JSON to:\s(?<metadataFile>.+)/', $buffer, $match) === 1) {
+                $currentVideo['metadataFile'] = $match['metadataFile'];
+            }
+
+            if (preg_match('/\[(ffmpeg|Merger)] Merging formats into "(?<file>.+)"/', $buffer, $match) === 1) {
+                $currentVideo['fileName'] = $match['file'];
+            } elseif (preg_match('/\[(download|ffmpeg|ExtractAudio)] Destination: (?<file>.+)/', $buffer, $match) === 1 || preg_match('/\[download] (?<file>.+) has already been downloaded/', $buffer, $match) === 1) {
+                $currentVideo['fileName'] = $match['file'];
+            }
+
+            // A buffer often holds several lines ("100 %" followed by "Merging
+            // formats"); line by line, target, progress and phase keep their order.
+            foreach (preg_split('/\R/', $buffer) ?: [] as $line) {
+                if (preg_match('/\[(download|ffmpeg|ExtractAudio)] Destination: (?<file>.+)/', $line, $match) === 1 || preg_match('/\[download] (?<file>.+) has already been downloaded/', $line, $match) === 1) {
+                    $progressTarget = basename(trim($match['file']));
+                }
+
+                $stage = self::detectStage($line);
+                if ($stage !== null) {
+                    ($this->stage)($stage);
+                }
+
+                if (preg_match_all(static::PROGRESS_PATTERN, $line, $matches, PREG_SET_ORDER) !== false && $matches !== []) {
+                    foreach ($matches as $progressMatch) {
+                        ($this->progress)($progressTarget, $progressMatch['percentage'], preg_replace('/\s+/', '', $progressMatch['size']), $progressMatch['speed'] ?? null, $progressMatch['eta'] ?? null, $progressMatch['totalTime'] ?? null);
+                    }
+                }
+            }
+        });
+
+        if ($currentVideo !== null && ! in_array($currentVideo, $parsedData, true)) {
+            $parsedData[] = $currentVideo;
+        }
+
+        $videos = [];
+        $metadataFiles = [];
+
+        foreach ($parsedData as $parsedRow) {
+            if (isset($parsedRow['error'])) {
+                $videos[] = new Video([
+                    'error' => $parsedRow['error'],
+                    'extractor' => $parsedRow['extractor'] ?? 'generic',
+                ]);
+            } elseif (isset($parsedRow['metadataFile'])) {
+                $metadataFile = $parsedRow['metadataFile'];
+                $metadataFiles[] = $metadataFile;
+                $metadata = $this->metadataReader->read($metadataFile);
+                if (isset($parsedRow['fileName'])) {
+                    $metadata['_filename'] = $parsedRow['fileName'];
+                    $metadata['file'] = new SplFileInfo($metadata['_filename']);
+                }
+                $metadata['metadataFile'] = new SplFileInfo($metadataFile);
+
+                $videos[] = new Video($metadata);
+            }
+        }
+
+        if ($options->getCleanupMetadata()) {
+            $this->filesystem->remove($metadataFiles);
+        }
+
+        $this->extraArgs = [];
+
+        return new VideoCollection($videos);
+    }
+
     /**
      * @return array<int, string>
      */
@@ -475,5 +487,62 @@ class Pr0verterYoutubeDl
         }
 
         return ['--config-locations', $this->configLocation];
+    }
+
+    /**
+     * Null when it is switched off or the config file names a proxy of its
+     * own: yt-dlp takes only one, and that one leaves the server's network.
+     */
+    private function startProxy(): ?DownloadProxy
+    {
+        if (! config('converter.download.guard_network') || $this->configOption('--proxy') !== null) {
+            return null;
+        }
+
+        // These now have to apply to the proxy, which makes the connections.
+        return DownloadProxy::start(
+            $this->configOption('--source-address'),
+            match (true) {
+                $this->configOption('-4', '--force-ipv4') !== null => 4,
+                $this->configOption('-6', '--force-ipv6') !== null => 6,
+                default => null,
+            },
+        );
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function proxyArgs(?DownloadProxy $proxy): array
+    {
+        if ($proxy === null) {
+            return [];
+        }
+
+        $bindsAddress = $this->configOption('--source-address', '-4', '--force-ipv4', '-6', '--force-ipv6') !== null;
+
+        return [
+            '--proxy', $proxy->url,
+            // Overrules the config file, which would keep yt-dlp from reaching
+            // the proxy on this machine.
+            ...($bindsAddress ? ['--source-address', '127.0.0.1'] : []),
+        ];
+    }
+
+    /**
+     * The value of an option in the config file, an empty string for one
+     * without a value, null when none of the names is there.
+     */
+    private function configOption(string ...$names): ?string
+    {
+        if ($this->configLocationArgs() === []) {
+            return null;
+        }
+
+        $pattern = '/^[ \t]*(?:' . implode('|', array_map(preg_quote(...), $names)) . ')(?:[ \t=]+["\']?([^"\'\s]*))?/m';
+
+        return preg_match($pattern, (string) file_get_contents($this->configLocation), $match) === 1
+            ? $match[1] ?? ''
+            : null;
     }
 }
