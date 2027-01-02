@@ -41,6 +41,9 @@ return [
         // Ports a download URL may use. Other ports mostly lead to services
         // that are not meant to be reached from the outside.
         'allowed_ports' => [80, 443],
+        // Sends yt-dlp through a local proxy that refuses private addresses,
+        // also after redirects. Only switch it off to rule it out as a cause.
+        'guard_network' => (bool) env('DOWNLOAD_GUARD_NETWORK', true),
         // yt-dlp runs with --ignore-config, so a server-side config file (JS
         // runtime for YouTube, impersonation, ...) is only read when passed
         // here. Skipped when the file does not exist.

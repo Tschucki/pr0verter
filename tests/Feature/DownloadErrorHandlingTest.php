@@ -11,6 +11,7 @@ use App\Models\Statistic;
 use App\Services\Pr0verterYoutubeDl;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Exceptions;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Mockery\MockInterface;
 use Symfony\Component\Process\Exception\ProcessTimedOutException;
@@ -174,6 +175,52 @@ it('keeps playlist metadata from taking the video file name', function (): void 
 
 it('skips the yt-dlp config file when it does not exist', function (): void {
     expect(ytDlpArguments('/does/not/exist.conf'))->not->toContain('--config-locations');
+});
+
+/**
+ * @return array<int, string>
+ */
+function ytDlpArgumentsWithConfig(string $content): array
+{
+    $config = tempnam(sys_get_temp_dir(), 'ytdlp');
+    file_put_contents($config, $content);
+
+    try {
+        return ytDlpArguments($config);
+    } finally {
+        unlink($config);
+    }
+}
+
+it('sends every download through the guarded proxy', function (): void {
+    $arguments = ytDlpArguments(null);
+    $index = array_search('--proxy', $arguments, true);
+
+    expect($index)->not->toBeFalse()
+        ->and($arguments[$index + 1])->toMatch('#^http://127\.0\.0\.1:\d+$#')
+        ->and($arguments)->not->toContain('--source-address');
+});
+
+it('still reaches the proxy when the config file binds an address', function (string $option): void {
+    $arguments = ytDlpArgumentsWithConfig("# comment\n{$option}\n");
+
+    expect($arguments)->toContain('--proxy')
+        ->and($arguments[array_search('--source-address', $arguments, true) + 1])->toBe('127.0.0.1');
+})->with(['-6', '--force-ipv4', '--source-address 127.0.0.1']);
+
+it('leaves a proxy from the config file alone', function (): void {
+    Log::spy();
+
+    expect(ytDlpArgumentsWithConfig("--proxy socks5://proxy.example:1080\n"))->not->toContain('--proxy')
+        ->and(ytDlpArgumentsWithConfig("# --proxy socks5://proxy.example:1080\n"))->toContain('--proxy');
+
+    Log::shouldHaveReceived('warning')->once();
+});
+
+it('can switch the proxy off', function (): void {
+    config(['converter.download.guard_network' => false]);
+
+    expect(ytDlpArguments(null))->not->toContain('--proxy');
 });
 
 it('keeps technical details out of what the browser gets', function (): void {

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\ValueObjects;
 
+use App\Services\DownloadProxyServer;
 use ProtoneMedia\LaravelFFMpeg\Exporters\EncodingException;
 use Throwable;
 
@@ -28,6 +29,7 @@ final readonly class ConversionFailure
      * The first match wins, so specific patterns come before general ones.
      */
     private const DOWNLOAD_PATTERNS = [
+        DownloadProxyServer::BLOCKED_REASON => 'Diese Adresse ist nicht erreichbar.',
         'Unsupported URL' => 'Diese Seite wird nicht unterstützt.',
         'DRM protection' => 'Das Video ist kopiergeschützt (DRM) und kann nicht heruntergeladen werden.',
         'age-restricted' => 'Das Video ist altersbeschränkt und kann nicht heruntergeladen werden.',

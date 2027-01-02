@@ -14,9 +14,9 @@ use Closure;
  * private network (databases, Reverb, cloud metadata) and get them back as a
  * "raw download". Only public http(s) addresses on the usual ports pass.
  *
- * Redirects and DNS answers that change after the check are not covered
- * here; the downloaded file must still pass the MediaGuard, and the server's
- * firewall should block outgoing traffic to private networks.
+ * This check only sees the address the visitor typed. Redirects, embedded
+ * videos and DNS answers that change later are up to the DownloadProxyServer,
+ * which asks publicAddresses() for every connection yt-dlp opens.
  */
 class UrlGuard
 {
@@ -80,15 +80,30 @@ class UrlGuard
             return 'Dieser Port wird nicht unterstützt.';
         }
 
-        $host = strtolower(rtrim(trim($parts['host'], '[]'), '.'));
-
-        if ($host === '') {
+        if (trim($parts['host'], '[].') === '') {
             return 'Die URL ist ungültig.';
         }
 
+        return match ($this->publicAddresses($parts['host'])) {
+            null => 'Diese Adresse ist nicht erreichbar.',
+            [] => 'Die Adresse konnte nicht aufgelöst werden.',
+            default => null,
+        };
+    }
+
+    /**
+     * All addresses of a host. Null when the host or one of its addresses is
+     * off limits, an empty list when it cannot be resolved.
+     *
+     * @return list<string>|null
+     */
+    public function publicAddresses(string $host): ?array
+    {
+        $host = strtolower(rtrim(trim($host, '[]'), '.'));
+
         foreach (self::BLOCKED_HOST_SUFFIXES as $suffix) {
             if ($host === ltrim($suffix, '.') || str_ends_with($host, $suffix)) {
-                return 'Diese Adresse ist nicht erreichbar.';
+                return null;
             }
         }
 
@@ -96,17 +111,13 @@ class UrlGuard
             ? [$host]
             : ($this->resolver)($host);
 
-        if ($addresses === []) {
-            return 'Die Adresse konnte nicht aufgelöst werden.';
-        }
-
         foreach ($addresses as $address) {
             if (! self::isPublicAddress($address)) {
-                return 'Diese Adresse ist nicht erreichbar.';
+                return null;
             }
         }
 
-        return null;
+        return $addresses;
     }
 
     public function isAllowed(string $url): bool
