@@ -19,6 +19,12 @@ class VideoMetadata
         public readonly float $framerate,
         public readonly int $rotation,
         public readonly ?int $audioSampleRate,
+        public readonly ?string $pixelFormat = null,
+        public readonly bool $hasAudio = false,
+        // Phones store portrait videos as landscape plus a rotation hint.
+        public readonly bool $hasDisplayRotation = false,
+        // FFmpeg can jump to a position instead of decoding everything before it.
+        public readonly bool $isSeekable = false,
     ) {}
 
     public function getPixelCount(): int

@@ -3,8 +3,14 @@
 namespace App\Jobs;
 
 use App\Conversion\Formats\H264Format;
+use App\Conversion\MediaOperations\MultiSegmentTrimOperation;
+use App\Conversion\MediaOperations\TrimFilterOperation;
 use App\Conversion\PlaybackSpeed;
+use App\Conversion\StreamCopy;
 use App\Enums\ConversionStatus;
+use App\Enums\EncodingMode;
+use App\Enums\QualityTier;
+use App\Enums\SpeedMode;
 use App\Events\ConversionProgressEvent;
 use App\Models\Conversion;
 use App\Services\MediaGuard;
@@ -144,47 +150,91 @@ class ConversionJob implements ShouldBeUnique, ShouldQueue
                 'framerate' => $metadata->framerate,
                 'rotation' => $metadata->rotation,
                 'audio_sample_rate' => $metadata->audioSampleRate,
+                'has_audio' => $metadata->hasAudio,
+                'seekable' => $metadata->isSeekable,
                 'video_codec' => $metadata->videoCodec?->value,
                 'audio_codec' => $metadata->audioCodec?->value,
             ],
             'quality_tier' => $qualityTier->value,
         ]);
 
+        // A song, maybe with a cover image: there is no picture to convert.
+        if ($metadata->width === 0 && $metadata->hasAudio && ! $conversion->audio_only) {
+            if (! empty($conversion->segments) || ($conversion->speed_mode ?? SpeedMode::None) !== SpeedMode::None) {
+                $conversion->markFailed(new ConversionFailure(
+                    'Die Datei enthält nur Ton. Segmente und Tempo gehen nur mit Videos, Start und Ende auch hier.',
+                    'Segments or speed change requested for a source without a picture',
+                    expected: true,
+                ), 'analysis');
+
+                return;
+            }
+
+            $conversion->update(['audio_only' => true]);
+        }
+
+        if ($conversion->audio_only && $metadata->width > 0 && ! $metadata->hasAudio) {
+            $conversion->markFailed(new ConversionFailure(
+                'Das Video hat keinen Ton.',
+                'Audio-only export of a source without sound',
+                expected: true,
+            ), 'analysis');
+
+            return;
+        }
+
         $conversion->refresh();
         if ($conversion->thumbnail_path === null
-            && $metadata->videoCodec !== null
+            && $metadata->width > 0
             && $conversion->audio_only === false
         ) {
             app(ThumbnailService::class)
                 ->captureSourceFrame($conversion, $metadata->duration);
         }
 
-        $conversionNeeded = $this->checkIfConversionIsActuallyNeeded($conversion, $metadata);
-
-        if ($conversionNeeded === false) {
-            $conversion->update([
-                'status' => 'finished',
-                'downloadable' => true,
-            ]);
+        if (! $this->hasUsableTrim($conversion, $metadata)) {
+            $conversion->markFailed(new ConversionFailure(
+                'Der gewählte Ausschnitt liegt außerhalb des Videos.',
+                "Trim {$conversion->trim_start} - {$conversion->trim_end} of {$metadata->duration} seconds",
+                expected: true,
+            ), 'analysis');
 
             return;
         }
 
         if ($conversion->audio_only) {
-            $format = new Mp3;
-            $newFileName = pathinfo($conversion->file->filename, PATHINFO_FILENAME) . '.mp3';
-        } else {
-            $format = new H264Format($qualityTier);
-            $baseFileName = pathinfo($conversion->file->filename, PATHINFO_FILENAME);
+            $isMp3 = pathinfo($conversion->file->filename, PATHINFO_EXTENSION) === 'mp3';
 
-            if (pathinfo($conversion->file->filename, PATHINFO_EXTENSION) === 'mp4') {
-                $newFileName = $baseFileName . '_converted.mp4';
-            } else {
-                $newFileName = $baseFileName . '.mp4';
+            if ($isMp3 && ! ($conversion->trim_start || $conversion->trim_end)) {
+                $conversion->update([
+                    'status' => 'finished',
+                    'downloadable' => true,
+                ]);
+
+                return;
             }
+
+            $newFileName = $this->outputFileName($conversion, 'mp3');
+
+            if ($isMp3 && $this->finishWithStreamCopy($conversion, $metadata, $newFileName)) {
+                return;
+            }
+
+            $this->performEncoding($conversion, $this->format($conversion), $newFileName);
+
+            return;
         }
 
-        $this->performEncoding($conversion, $format, $newFileName);
+        $newFileName = $this->outputFileName($conversion, 'mp4');
+        $sourceSize = Storage::disk($conversion->file->disk)->size($conversion->file->filename);
+
+        if (StreamCopy::isSufficient($conversion, $metadata, $sourceSize)
+            && $this->finishWithStreamCopy($conversion, $metadata, $newFileName)
+        ) {
+            return;
+        }
+
+        $this->performEncoding($conversion, $this->format($conversion), $newFileName);
     }
 
     /**
@@ -233,7 +283,7 @@ class ConversionJob implements ShouldBeUnique, ShouldQueue
 
             $conversion->refresh();
 
-            if ($conversion->thumbnail_path === null && $metadata->videoCodec !== null) {
+            if ($conversion->thumbnail_path === null && $metadata->width > 0) {
                 app(ThumbnailService::class)->captureSourceFrame($conversion, $metadata->duration);
             }
         } catch (Throwable $e) {
@@ -249,39 +299,76 @@ class ConversionJob implements ShouldBeUnique, ShouldQueue
         ]);
     }
 
-    private function checkIfConversionIsActuallyNeeded(Conversion $conversion, VideoMetadata $metadata): bool
+    /**
+     * FFmpeg cannot read and write the same file, so a source that already has
+     * the output's extension gets a suffix.
+     */
+    private function outputFileName(Conversion $conversion, string $extension): string
     {
-        $file = $conversion->file;
-        $storage = Storage::disk($file->disk);
-        $extension = pathinfo($storage->path($file->filename), PATHINFO_EXTENSION);
+        $source = $conversion->file->filename;
+        $suffix = strtolower(pathinfo($source, PATHINFO_EXTENSION)) === $extension ? '_converted' : '';
 
-        if ($conversion->audio_only) {
-            return $extension !== 'mp3';
-        }
+        return pathinfo($source, PATHINFO_FILENAME) . $suffix . '.' . $extension;
+    }
 
-        $hasCompatibleCodec = $metadata->videoCodec && $metadata->videoCodec->isSupported();
-        $hasCompatibleFormat = in_array($extension, ['mp4', 'webm', 'mov'], true);
+    private function hasUsableTrim(Conversion $conversion, VideoMetadata $metadata): bool
+    {
+        $selectsPart = $conversion->trim_start || $conversion->trim_end || ! empty($conversion->segments);
 
-        $isWithinSizeLimit = true;
-        if ($conversion->max_size) {
-            $isWithinSizeLimit = $storage->size($file->filename) <= $conversion->max_size * 1024 * 1024;
-        }
-
-        $hasCustomOperations =
-            $conversion->audio_quality !== 1 ||
-            $conversion->audio === false ||
-            $conversion->watermark === true ||
-            $conversion->auto_crop === true ||
-            $conversion->trim_start !== null ||
-            $conversion->trim_end !== null ||
-            ! empty($conversion->segments) ||
-            PlaybackSpeed::resolve($conversion, $metadata->duration) !== 1.0;
-
-        if ($hasCustomOperations) {
+        if (! $selectsPart || $metadata->duration <= 0) {
             return true;
         }
 
-        return ! ($hasCompatibleCodec && $hasCompatibleFormat && $isWithinSizeLimit);
+        return PlaybackSpeed::selectedDuration($conversion, $metadata->duration) > 0;
+    }
+
+    /**
+     * @return bool False when copying failed and the source has to be encoded.
+     */
+    private function finishWithStreamCopy(Conversion $conversion, VideoMetadata $metadata, string $newFileName): bool
+    {
+        $disk = Storage::disk($conversion->file->disk);
+        $source = $disk->path($conversion->file->filename);
+        $target = $disk->path($newFileName);
+
+        $conversion->update([
+            'status' => ConversionStatus::PROCESSING,
+        ]);
+
+        try {
+            if ($conversion->audio_only) {
+                app(StreamCopy::class)->cutMp3(
+                    $source,
+                    $target,
+                    (float) ($conversion->trim_start ?? 0),
+                    PlaybackSpeed::selectedDuration($conversion, $metadata->duration),
+                );
+            } else {
+                app(StreamCopy::class)->copyToMp4($source, $target, $conversion->audio !== false);
+            }
+        } catch (Throwable $e) {
+            Log::warning('Stream copy failed, encoding instead', [
+                'conversion_id' => $conversion->id,
+                'exception' => $e->getMessage(),
+            ]);
+
+            $disk->delete($newFileName);
+
+            return false;
+        }
+
+        // Canceled or deleted while copying: the cancel already set the status.
+        if (! $this->shouldContinue()) {
+            $disk->delete($newFileName);
+
+            return true;
+        }
+
+        Log::info('Copied streams without encoding', ['conversion_id' => $conversion->id]);
+
+        $this->finishWithOutput($conversion, $newFileName);
+
+        return true;
     }
 
     private function shouldContinue(): bool
@@ -289,6 +376,47 @@ class ConversionJob implements ShouldBeUnique, ShouldQueue
         $conversion = Conversion::find($this->conversionId);
 
         return $conversion && $conversion->status !== ConversionStatus::CANCELED;
+    }
+
+    private function format(Conversion $conversion): DefaultAudio
+    {
+        return $conversion->audio_only
+            ? new Mp3
+            : new H264Format(QualityTier::from($conversion->quality_tier), $conversion->encoding_mode ?? EncodingMode::Fast);
+    }
+
+    /**
+     * Options that go in front of the source's "-i".
+     *
+     * @return list<string>
+     */
+    private function sourceInputArguments(Conversion $conversion): array
+    {
+        $options = app(MediaGuard::class)->inputOptions();
+
+        if (! empty($conversion->segments)) {
+            return MultiSegmentTrimOperation::inputArguments(
+                $conversion,
+                Storage::disk($conversion->file->disk)->path($conversion->file->filename),
+                $options,
+            );
+        }
+
+        return TrimFilterOperation::seeksSource($conversion)
+            ? [...$options, '-ss', PlaybackSpeed::format($conversion->trim_start)]
+            : $options;
+    }
+
+    /**
+     * FFmpeg also reports success for a file without a single frame in it.
+     */
+    private function hasExpectedStream(Conversion $conversion, string $fileName): bool
+    {
+        $streams = FFProbe::create([
+            'ffprobe.binaries' => config('laravel-ffmpeg.ffprobe.binaries'),
+        ])->streams(Storage::disk($conversion->file->disk)->path($fileName));
+
+        return ($conversion->audio_only ? $streams->audios() : $streams->videos())->first() !== null;
     }
 
     private function performEncoding(
@@ -314,7 +442,7 @@ class ConversionJob implements ShouldBeUnique, ShouldQueue
 
             $originalFileSize = Storage::disk($conversion->file->disk)->size($conversion->file->filename);
 
-            Log::info('Starting encoding with Two-Pass', [
+            Log::info('Starting encoding', [
                 'maxSize' => $conversion->max_size,
                 'conversionId' => $conversion->id,
             ]);
@@ -324,6 +452,13 @@ class ConversionJob implements ShouldBeUnique, ShouldQueue
                 $format = $operation->applyToFormat($format);
             }
 
+            // FFMpeg measures a trimmed audio export against the whole source.
+            $sourceDuration = (float) ($conversion->metadata['duration'] ?? 0);
+            $selectedDuration = PlaybackSpeed::selectedDuration($conversion, $sourceDuration);
+            $progressScale = $conversion->audio_only && $selectedDuration > 0
+                ? $sourceDuration / $selectedDuration
+                : 1.0;
+
             $recentProgress = [];
             $lastCheckAt = null;
             $lastPercentage = null;
@@ -332,14 +467,14 @@ class ConversionJob implements ShouldBeUnique, ShouldQueue
             if ($format instanceof DefaultVideo) {
                 $format->setInitialParameters([
                     ...($format->getInitialParameters() ?? []),
-                    ...app(MediaGuard::class)->inputOptions(),
+                    ...$this->sourceInputArguments($conversion),
                 ]);
             }
 
             $media->export()
                 ->inFormat($format)
-                ->onProgress(function ($percentage, $remaining, $rate) use ($conversion, &$recentProgress, &$lastCheckAt, &$lastPercentage) {
-                    $percentage = (int) $percentage;
+                ->onProgress(function ($percentage, $remaining, $rate) use ($conversion, $progressScale, &$recentProgress, &$lastCheckAt, &$lastPercentage) {
+                    $percentage = (int) min(100, $percentage * $progressScale);
                     $now = microtime(true);
 
                     if ($percentage < 100 && $lastCheckAt !== null && $now - $lastCheckAt < self::PROGRESS_INTERVAL_SECONDS) {
@@ -369,6 +504,27 @@ class ConversionJob implements ShouldBeUnique, ShouldQueue
                 ->save($newFileName)
                 ->cleanupTemporaryFiles();
 
+            if (! $this->hasExpectedStream($conversion, $newFileName)) {
+                // The jump to the start led past the last readable frame.
+                if ($conversion->isSeekable()) {
+                    Log::warning('Output is empty, encoding without seeking', ['conversion_id' => $conversion->id]);
+
+                    $conversion->update(['metadata' => [...$conversion->metadata, 'seekable' => false]]);
+                    $this->performEncoding($conversion, $this->format($conversion), $newFileName);
+
+                    return;
+                }
+
+                Storage::disk($conversion->file->disk)->delete($newFileName);
+                $conversion->markFailed(new ConversionFailure(
+                    'An dieser Stelle enthält die Datei kein Bild oder keinen Ton. Vielleicht ist sie beschädigt.',
+                    'FFmpeg finished, but the output lacks the expected stream.',
+                    expected: true,
+                ), 'encoding');
+
+                return;
+            }
+
             $outputFileSize = Storage::disk($conversion->file->disk)->size($newFileName);
 
             Log::info('Encoding completed', [
@@ -377,47 +533,11 @@ class ConversionJob implements ShouldBeUnique, ShouldQueue
                 'maxSize' => $conversion->max_size * 1024 * 1024,
             ]);
 
-            $oldFileName = $conversion->file->filename;
-
-            $conversion->file->update([
-                'filename' => $newFileName,
-                'extension' => pathinfo($newFileName, PATHINFO_EXTENSION),
-                'size' => $outputFileSize,
-                'mime_type' => Storage::disk($conversion->file->disk)->mimeType($newFileName),
-            ]);
-
-            if ($oldFileName !== $newFileName && Storage::disk($conversion->file->disk)->exists($oldFileName)) {
-                Storage::disk($conversion->file->disk)->delete($oldFileName);
-                Log::info('Deleted old input file', ['filename' => $oldFileName]);
-            }
-
-            if ($conversion->audio_only === false) {
-                try {
-                    $outputAbsolutePath = Storage::disk($conversion->file->disk)->path($newFileName);
-                    $outputDuration = (float) FFProbe::create()
-                        ->format($outputAbsolutePath)
-                        ->get('duration');
-
-                    app(ThumbnailService::class)->captureOutputFrame(
-                        $conversion->fresh(),
-                        $conversion->file->disk,
-                        $newFileName,
-                        $outputDuration,
-                    );
-                } catch (Throwable $e) {
-                    Log::warning('Output thumbnail probe/capture failed', [
-                        'conversion' => $conversion->id,
-                        'exception' => $e->getMessage(),
-                    ]);
-                }
-            }
-
-            $conversion->update([
-                'status' => 'finished',
-                'downloadable' => true,
-            ]);
-
+            $this->finishWithOutput($conversion, $newFileName);
         } catch (Throwable $e) {
+            // Half a file is of no use, and the cleanup comes hours later.
+            Storage::disk($conversion->file->disk)->delete($newFileName);
+
             if (! $this->shouldContinue()) {
                 Log::info('Conversion canceled while encoding', ['conversion_id' => $conversion->id]);
 
@@ -438,5 +558,51 @@ class ConversionJob implements ShouldBeUnique, ShouldQueue
                 report($e);
             }
         }
+    }
+
+    /**
+     * Swaps the source for the finished output and releases the download.
+     */
+    private function finishWithOutput(Conversion $conversion, string $newFileName): void
+    {
+        $oldFileName = $conversion->file->filename;
+
+        $conversion->file->update([
+            'filename' => $newFileName,
+            'extension' => pathinfo($newFileName, PATHINFO_EXTENSION),
+            'size' => Storage::disk($conversion->file->disk)->size($newFileName),
+            'mime_type' => Storage::disk($conversion->file->disk)->mimeType($newFileName),
+        ]);
+
+        if ($oldFileName !== $newFileName && Storage::disk($conversion->file->disk)->exists($oldFileName)) {
+            Storage::disk($conversion->file->disk)->delete($oldFileName);
+            Log::info('Deleted old input file', ['filename' => $oldFileName]);
+        }
+
+        if ($conversion->audio_only === false) {
+            try {
+                $outputAbsolutePath = Storage::disk($conversion->file->disk)->path($newFileName);
+                $outputDuration = (float) FFProbe::create()
+                    ->format($outputAbsolutePath)
+                    ->get('duration');
+
+                app(ThumbnailService::class)->captureOutputFrame(
+                    $conversion->fresh(),
+                    $conversion->file->disk,
+                    $newFileName,
+                    $outputDuration,
+                );
+            } catch (Throwable $e) {
+                Log::warning('Output thumbnail probe/capture failed', [
+                    'conversion' => $conversion->id,
+                    'exception' => $e->getMessage(),
+                ]);
+            }
+        }
+
+        $conversion->update([
+            'status' => 'finished',
+            'downloadable' => true,
+        ]);
     }
 }

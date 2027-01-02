@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Models\Conversion;
 use App\Models\File;
+use App\Support\LinkPreview;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -86,6 +87,14 @@ class Cleanup extends Command
         $this->withProgressBar($orphanedFiles, function ($fileName) {
             Storage::disk('conversions')->delete($fileName);
         });
+
+        $staleFiles = collect([...$disk->files(LinkPreview::DIRECTORY), ...$disk->files('subs')])->filter(
+            static fn (string $path): bool => $disk->lastModified($path) < now()->subHours(LinkPreview::TTL_HOURS)->timestamp
+        );
+
+        $this->info("\nDeleting " . $staleFiles->count() . ' link previews and subtitles');
+
+        $staleFiles->each(static fn (string $path): bool => $disk->delete($path));
 
         $this->info("\nDeleting weekly report PNGs older than 30 days");
 

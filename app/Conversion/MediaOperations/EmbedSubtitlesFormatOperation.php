@@ -8,9 +8,9 @@ use App\Contracts\MediaFormatOperation;
 use App\Conversion\Formats\H264Format;
 use App\Conversion\Formats\H264FormatWithSubs;
 use App\Conversion\PlaybackSpeed;
+use App\Conversion\SegmentedSubtitles;
 use App\Models\Conversion;
 use FFMpeg\Format\Audio\DefaultAudio;
-use Illuminate\Support\Facades\Storage;
 
 final class EmbedSubtitlesFormatOperation implements MediaFormatOperation
 {
@@ -22,15 +22,11 @@ final class EmbedSubtitlesFormatOperation implements MediaFormatOperation
             return $format;
         }
 
-        $subtitlePath = $this->conversion->subtitle_path;
-        $absolutePath = str_starts_with($subtitlePath, '/')
-            ? $subtitlePath
-            : Storage::disk($this->conversion->file->disk)->path($subtitlePath);
-
         return new H264FormatWithSubs(
             $format->getQualityTier(),
-            $absolutePath,
-            PlaybackSpeed::resolve($this->conversion),
+            SegmentedSubtitles::pathFor($this->conversion, PlaybackSpeed::resolve($this->conversion)),
+            mapsStreams: empty($this->conversion->segments),
+            encodingMode: $format->getEncodingMode(),
         );
     }
 }

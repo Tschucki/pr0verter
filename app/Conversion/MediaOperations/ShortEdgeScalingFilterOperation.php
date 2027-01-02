@@ -52,8 +52,21 @@ readonly class ShortEdgeScalingFilterOperation implements MediaFilterOperation
             return $media;
         }
 
+        $expression = $this->expression();
+
+        if ($expression !== null) {
+            $media->addFilter(static function (VideoFilters $filters) use ($expression): void {
+                $filters->custom($expression);
+            });
+        }
+
+        return $media;
+    }
+
+    public function expression(): ?string
+    {
         if (! $this->conversion->quality_tier || ! $this->conversion->metadata) {
-            return $media;
+            return null;
         }
 
         $metadata = $this->conversion->metadata;
@@ -68,7 +81,7 @@ readonly class ShortEdgeScalingFilterOperation implements MediaFilterOperation
         }
 
         if ($width === 0 || $height === 0) {
-            return $media;
+            return null;
         }
 
         $targetDimensions = self::calculateScaledDimensions($width, $height, $qualityTier);
@@ -82,10 +95,6 @@ readonly class ShortEdgeScalingFilterOperation implements MediaFilterOperation
             $targetHeight = $targetHeight % 2 === 0 ? $targetHeight : $targetHeight - 1;
         }
 
-        $media->addFilter(function (VideoFilters $filters) use ($targetWidth, $targetHeight) {
-            $filters->custom("scale='min({$targetWidth},iw)':'min({$targetHeight},ih)':force_original_aspect_ratio=decrease,scale=trunc(iw/2)*2:trunc(ih/2)*2");
-        });
-
-        return $media;
+        return "scale='min({$targetWidth},iw)':'min({$targetHeight},ih)':force_original_aspect_ratio=decrease,scale=trunc(iw/2)*2:trunc(ih/2)*2";
     }
 }

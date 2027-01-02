@@ -10,6 +10,7 @@ use App\Http\Controllers\AuthController;
 use App\Http\Controllers\ConversionController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\LegalNoticeController;
+use App\Http\Controllers\LinkPreviewController;
 use App\Http\Controllers\ListConverterController;
 use App\Http\Controllers\PrivacyPolicyController;
 use App\Http\Controllers\StartConverterController;
@@ -29,6 +30,14 @@ Route::post('/conversions', [ListConverterController::class, 'myConversions'])
 Route::post('/converter/start', StartConverterController::class)
     ->name('converter.start')
     ->middleware(['throttle:converter-start']);
+
+Route::post('/converter/preview', [LinkPreviewController::class, 'store'])
+    ->name('converter.preview.store')
+    ->middleware(['throttle:converter-preview']);
+Route::get('/converter/preview/{id}', [LinkPreviewController::class, 'show'])
+    ->name('converter.preview.show');
+Route::get('/converter/preview/{id}/file', [LinkPreviewController::class, 'file'])
+    ->name('converter.preview.file');
 
 Route::get('conversions/download/{conversion}', [ConversionController::class, 'download'])
     ->name('conversions.download');

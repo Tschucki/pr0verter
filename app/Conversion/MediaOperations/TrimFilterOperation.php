@@ -4,6 +4,7 @@ namespace App\Conversion\MediaOperations;
 
 use App\Contracts\MediaFilterOperation;
 use App\Conversion\PlaybackSpeed;
+use App\Conversion\SegmentedSubtitles;
 use App\Models\Conversion;
 use FFMpeg\Coordinate\TimeCode;
 use FFMpeg\FFProbe;
@@ -24,6 +25,21 @@ class TrimFilterOperation implements MediaFilterOperation
         $this->prepareData();
     }
 
+    /**
+     * Jumping to the start ("-ss" in front of the source) saves decoding
+     * everything before it. It also resets the timestamps to 0, so subtitles
+     * have to be moved along.
+     *
+     * @see SegmentedSubtitles::pathFor()
+     */
+    public static function seeksSource(Conversion $conversion): bool
+    {
+        return $conversion->trim_start > 0
+            && $conversion->isSeekable()
+            && empty($conversion->segments)
+            && ! $conversion->audio_only;
+    }
+
     public function prepareData(): void
     {
         $probe = app(FFProbe::class);
@@ -35,7 +51,18 @@ class TrimFilterOperation implements MediaFilterOperation
     {
         $startSeconds = $this->conversion->trim_start;
         $endSeconds = $this->conversion->trim_end;
-        $videoDuration = (float) $this->format->get('duration');
+        // Browser recordings carry no length, the analysis measures it then.
+        $videoDuration = (float) ($this->conversion->metadata['duration'] ?? $this->format->get('duration'));
+
+        if (self::seeksSource($this->conversion)) {
+            // FFmpeg jumps to the start, so the timeline begins there.
+            $media->addFilter(new ClipFilter(
+                TimeCode::fromSeconds(0),
+                $this->timeCode(PlaybackSpeed::outputDuration($this->conversion, $videoDuration)),
+            ));
+
+            return $media;
+        }
 
         // -ss and -t are output options: FFmpeg applies them after the filters,
         // on the timeline the speed change has already compressed or stretched.

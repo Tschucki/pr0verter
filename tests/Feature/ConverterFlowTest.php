@@ -3,12 +3,14 @@
 declare(strict_types=1);
 
 use App\Enums\ConversionStatus;
+use App\Enums\EncodingMode;
 use App\Enums\SpeedMode;
 use App\Enums\SubtitleMode;
 use App\Events\FileUploadSuccessful;
 use App\Jobs\ConversionJob;
 use App\Models\Conversion;
 use App\Models\File;
+use App\Models\Statistic;
 use FFMpeg\FFProbe;
 use FFMpeg\FFProbe\DataMapping\Format as FFProbeFormat;
 use Illuminate\Http\UploadedFile;
@@ -101,6 +103,39 @@ it('stores the playback speed of a new conversion', function (): void {
     expect(Conversion::sole()->refresh())
         ->speed_mode->toBe(SpeedMode::Manual)
         ->playback_speed->toBe(1.5);
+});
+
+it('stores the encoding mode and falls back to the fast one', function (array $input, EncodingMode $expected): void {
+    Storage::fake('conversions');
+    Bus::fake([ConversionJob::class]);
+    Event::fake([FileUploadSuccessful::class]);
+
+    $this->post(route('converter.start'), [
+        'file' => UploadedFile::fake()->create('clip.mp4', 1024, 'video/mp4'),
+        'audio' => true,
+        'audioQuality' => 1.0,
+        ...$input,
+    ])->assertRedirect(route('conversions.list'));
+
+    $conversion = Conversion::sole()->refresh();
+
+    expect($conversion->encoding_mode)->toBe($expected)
+        ->and(Statistic::where('conversion_id', $conversion->id)->sole()->encoding_mode)->toBe($expected);
+})->with([
+    'best' => [['encodingMode' => 'best'], EncodingMode::Best],
+    'nothing chosen' => [[], EncodingMode::Fast],
+    'audio only' => [['encodingMode' => 'best', 'audio_only' => true], EncodingMode::Fast],
+]);
+
+it('rejects an unknown encoding mode', function (): void {
+    Storage::fake('conversions');
+
+    $this->post(route('converter.start'), [
+        'file' => UploadedFile::fake()->create('clip.mp4', 1024, 'video/mp4'),
+        'audio' => true,
+        'audioQuality' => 1.0,
+        'encodingMode' => 'ultra',
+    ])->assertSessionHasErrors('encodingMode');
 });
 
 it('rejects a manual speed outside the allowed range', function (): void {

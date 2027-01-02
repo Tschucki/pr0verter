@@ -4,37 +4,55 @@ declare(strict_types=1);
 
 namespace App\Conversion\Formats;
 
-use App\Conversion\PlaybackSpeed;
+use App\Enums\EncodingMode;
 use App\Enums\QualityTier;
 
+/**
+ * The subtitle file is the first input and the video the second one: PHP-FFMpeg
+ * puts initial parameters before the video's "-i" and everything else behind
+ * it, and FFmpeg rejects an input that follows output options.
+ */
 final class H264FormatWithSubs extends H264Format
 {
+    private const LANGUAGES = [
+        'de' => 'ger',
+        'en' => 'eng',
+    ];
+
     /**
-     * @param  float  $playbackSpeed  Speed of the video, so the subtitle cues
-     *                                move along with picture and sound.
+     * @param  bool  $mapsStreams  False when a filter graph picks the streams.
      */
     public function __construct(
         QualityTier $qualityTier,
         private readonly string $subtitlePath,
-        private readonly float $playbackSpeed = 1.0,
+        private readonly bool $mapsStreams = true,
+        EncodingMode $encodingMode = EncodingMode::Fast,
     ) {
-        parent::__construct($qualityTier);
+        parent::__construct($qualityTier, $encodingMode);
+
+        $this->setInitialParameters([
+            '-protocol_whitelist', 'file',
+            '-f', 'srt',
+            '-i', $subtitlePath,
+        ]);
     }
 
     public function getExtraParams(): array
     {
-        $subtitleInput = ['-i', $this->subtitlePath];
-
-        if ($this->playbackSpeed !== 1.0) {
-            $subtitleInput = ['-itsscale', PlaybackSpeed::format(1 / $this->playbackSpeed), ...$subtitleInput];
-        }
-
-        return array_merge(parent::getExtraParams(), $subtitleInput, [
-            '-map', '0:v',
-            '-map', '0:a?',
-            '-map', '1:s',
+        return array_merge(parent::getExtraParams(), [
+            ...($this->mapsStreams ? ['-map', '1:V:0', '-map', '1:a:0?', '-map', '0:s:0'] : []),
             '-c:s', 'mov_text',
-            '-metadata:s:s:0', 'language=ger',
+            '-metadata:s:s:0', 'language=' . $this->language(),
         ]);
+    }
+
+    /**
+     * Downloaded subtitles are named "<conversion>.<language>.srt".
+     */
+    private function language(): string
+    {
+        $code = pathinfo(pathinfo($this->subtitlePath, PATHINFO_FILENAME), PATHINFO_EXTENSION);
+
+        return self::LANGUAGES[strtolower($code)] ?? 'und';
     }
 }

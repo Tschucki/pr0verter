@@ -3,6 +3,7 @@
 namespace App\Jobs;
 
 use App\Enums\ConversionStatus;
+use App\Enums\EncodingMode;
 use App\Enums\SubtitleMode;
 use App\Enums\SubtitleStatus;
 use App\Events\DownloadProgress;
@@ -214,6 +215,12 @@ class DownloadVideoJob implements ShouldBeUnique, ShouldQueue
                 $options = $options->format(
                     'bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio/best[ext=mp4]/best'
                 );
+
+                $sort = ($conversion->encoding_mode ?? EncodingMode::Fast)->downloadSort();
+
+                if ($sort !== null) {
+                    $options = $options->formatSort($sort);
+                }
             }
 
             $startedAt = microtime(true);

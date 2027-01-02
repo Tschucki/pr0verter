@@ -46,6 +46,11 @@ return [
         // here. Skipped when the file does not exist.
         'yt_dlp_config' => env('YT_DLP_CONFIG', storage_path('app/yt-dlp/yt-dlp.conf')),
     ],
+    // Small copy of a linked video for the trim preview.
+    'preview' => [
+        'timeout' => (int) env('PREVIEW_TIMEOUT', 180),
+        'max_filesize' => env('PREVIEW_MAX_FILESIZE', '300M'),
+    ],
     'playback_speed' => [
         // Length in seconds that "fit" speeds a longer video up to.
         'max_duration' => (int) env('PLAYBACK_SPEED_MAX_DURATION', 600),

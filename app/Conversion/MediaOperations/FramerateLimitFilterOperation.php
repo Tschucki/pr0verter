@@ -10,9 +10,9 @@ use ProtoneMedia\LaravelFFMpeg\MediaOpener;
 
 class FramerateLimitFilterOperation implements MediaFilterOperation
 {
-    private const MIN_FPS = 24;
+    public const MIN_FPS = 24;
 
-    private const MAX_FPS = 60;
+    public const MAX_FPS = 60;
 
     public function __construct(public readonly Conversion $conversion) {}
 
