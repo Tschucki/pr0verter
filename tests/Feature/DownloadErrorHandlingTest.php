@@ -11,6 +11,7 @@ use App\Models\Statistic;
 use App\Services\Pr0verterYoutubeDl;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Exceptions;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Mockery\MockInterface;
 use Symfony\Component\Process\Exception\ProcessTimedOutException;
@@ -208,8 +209,12 @@ it('still reaches the proxy when the config file binds an address', function (st
 })->with(['-6', '--force-ipv4', '--source-address 127.0.0.1']);
 
 it('leaves a proxy from the config file alone', function (): void {
+    Log::spy();
+
     expect(ytDlpArgumentsWithConfig("--proxy socks5://proxy.example:1080\n"))->not->toContain('--proxy')
         ->and(ytDlpArgumentsWithConfig("# --proxy socks5://proxy.example:1080\n"))->toContain('--proxy');
+
+    Log::shouldHaveReceived('warning')->once();
 });
 
 it('can switch the proxy off', function (): void {

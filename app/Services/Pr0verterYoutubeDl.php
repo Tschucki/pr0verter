@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use Illuminate\Support\Facades\Log;
 use SplFileInfo;
 use Symfony\Component\Filesystem\Filesystem;
 use YoutubeDl\Entity\Extractor;
@@ -495,7 +496,13 @@ class Pr0verterYoutubeDl
      */
     private function startProxy(): ?DownloadProxy
     {
-        if (! config('converter.download.guard_network') || $this->configOption('--proxy') !== null) {
+        if (! config('converter.download.guard_network')) {
+            return null;
+        }
+
+        if ($this->configOption('--proxy') !== null) {
+            Log::warning('The yt-dlp config sets its own proxy, internal addresses are not blocked after redirects');
+
             return null;
         }
 
