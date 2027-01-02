@@ -93,6 +93,8 @@ class H264Format extends X264
             '-profile:v', 'main',
             '-level', '4.1',
             '-pix_fmt', 'yuv420p',
+            // FFmpeg 8 otherwise keeps the full range of a source or the watermark.
+            '-color_range', 'tv',
             '-g', '60',
             '-keyint_min', '30',
             '-movflags', '+faststart',

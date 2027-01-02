@@ -197,6 +197,7 @@ it('still encodes what does not fit', function (array $sample, array $settings):
     'other codec' => [['output' => ['-c:v', 'libx265', '-preset', 'ultrafast', '-x265-params', 'log-level=error', '-c:a', 'aac']], []],
     '10 bit' => [['output' => ['-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p10le', '-c:a', 'aac']], []],
     'wider than full hd' => [['size' => '2000x200', 'duration' => 1], []],
+    'full color range' => [['output' => ['-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuvj420p', '-c:a', 'aac']], []],
     'too few frames' => [['rate' => 15], []],
     'trim' => [[], ['trim_start' => 1]],
     'speed' => [[], ['speed_mode' => SpeedMode::Manual, 'playback_speed' => 2.0]],
